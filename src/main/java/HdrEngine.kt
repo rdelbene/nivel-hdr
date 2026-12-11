@@ -40,6 +40,22 @@ object HdrEngine {
     fun lensOn(ctx: Context, l: Lens) = p(ctx).getBoolean("on_" + l.key, if (l == Lens.MAIN) true else p(ctx).getBoolean("autoAdd", true))
     fun setLensOn(ctx: Context, l: Lens, on: Boolean) = p(ctx).edit().putBoolean("on_" + l.key, on).apply()
 
+    // ---- intensidad de la mejora (copia mejorada): 3 presets + porcentaje por lente
+    private val ENH_PRESETS = floatArrayOf(0.40f, 0.55f, 0.70f) // suave, medio, fuerte
+    fun enhancePresetIdx(ctx: Context) = p(ctx).getInt("enhPreset", 1).coerceIn(0, 2)
+    fun setEnhancePresetIdx(ctx: Context, i: Int) = p(ctx).edit().putInt("enhPreset", i.coerceIn(0, 2)).apply()
+    fun enhanceBaseT(ctx: Context) = ENH_PRESETS[enhancePresetIdx(ctx)]
+    fun enhancePerLens(ctx: Context) = p(ctx).getBoolean("enhPerLens", false)
+    fun setEnhancePerLens(ctx: Context, on: Boolean) = p(ctx).edit().putBoolean("enhPerLens", on).apply()
+    private fun enhLensDef(l: Lens) = when (l) { Lens.MAIN -> 100; Lens.UW -> 90; Lens.TELE -> 90; Lens.FRONT -> 60 }
+    fun enhanceLensPct(ctx: Context, l: Lens) = p(ctx).getInt("enh_" + l.key, enhLensDef(l))
+    fun setEnhanceLensPct(ctx: Context, l: Lens, v: Int) = p(ctx).edit().putInt("enh_" + l.key, v).apply()
+    /** Intensidad final (0..1) de la copia mejorada para este lente. */
+    fun enhanceT(ctx: Context, lens: Lens): Float {
+        val pct = if (enhancePerLens(ctx)) enhanceLensPct(ctx, lens) else 100
+        return (enhanceBaseT(ctx) * pct / 100f).coerceIn(0f, 1f)
+    }
+
     /** Tramos de zoom digital (recorte) con su porcentaje, editables. */
     enum class ZoomBand(val label: String, val key: String, val upTo: Double, val defPct: Int) {
         Z1("Recorte hasta 2x", "zPct1", 2.05, 100), Z2("Recorte 2x a 5x", "zPct2", 5.0, 80),
@@ -287,14 +303,13 @@ object HdrEngine {
         val info = UltraHdrTuner.analyze(src)
         val plain = if (info != null) (GainMapAdder.strip(src) ?: return null) else src
         val bmp = BitmapFactory.decodeByteArray(plain, 0, plain.size) ?: return null
-        val enhBmp = PhotoEnhancer.enhance(bmp, PhotoEnhancer.DEFAULT_T); bmp.recycle()
-        val bos = ByteArrayOutputStream()
-        enhBmp.compress(Bitmap.CompressFormat.JPEG, 95, bos); enhBmp.recycle()
-        val enhPlainRaw = bos.toByteArray()
-        val enhPlain = copyExif(ctx, plain, enhPlainRaw)
-        if (info == null && !allowAdd) return enhPlain
         val native = info != null && (GainMapAdder.marks(src)?.added != true)
         val plan = levelFor(ctx, src, native, baseOverride)
+        val enhBmp = PhotoEnhancer.enhance(bmp, enhanceT(ctx, plan.lens)); bmp.recycle()
+        val bos = ByteArrayOutputStream()
+        enhBmp.compress(Bitmap.CompressFormat.JPEG, 95, bos); enhBmp.recycle()
+        val enhPlain = copyExif(ctx, plain, bos.toByteArray())
+        if (info == null && !allowAdd) return enhPlain
         val st = styleOverride ?: style(ctx)
         val stops = ln(plan.boost) / ln(2.0)
         val g = gainJpeg(enhPlain, st == "luces") ?: return enhPlain

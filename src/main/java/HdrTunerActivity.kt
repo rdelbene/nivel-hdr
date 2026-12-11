@@ -893,10 +893,14 @@ class HdrTunerActivity : Activity() {
         box.addView(sw("Mejorar fotos (crear copia)", HdrEngine.autoEnhance(this)) { HdrEngine.setAutoEnhance(this, it) })
         box.addView(note("El automático, además de ajustar el HDR, guarda una copia mejorada (luz, contraste y detalle), sin recortar. La original queda intacta. Más lento y ocupa el doble."))
 
+        box.addView(TextView(this).apply { text = "Intensidad de la mejora"; textSize = 13f; setPadding(0, dp(6), 0, dp(2)) })
+        box.addView(group(listOf("Suave", "Medio", "Fuerte"), HdrEngine.enhancePresetIdx(this)) { HdrEngine.setEnhancePresetIdx(this, it); updateAuto() })
+        box.addView(note("Suave = sutil. Medio = recomendado. Fuerte = más marcado (puede recalentar caras y resaltar ruido). Vale para el automático y el manual."))
+
         // fila de porcentaje: etiqueta + − barra + (0 a 200 % de a 5 %)
-        fun pctRow(target: LinearLayout, label: String, get: () -> Int, set: (Int) -> Unit) {
+        fun pctRow(target: LinearLayout, label: String, get: () -> Int, set: (Int) -> Unit, unit: String = "del nivel") {
             val lab = TextView(this).apply { textSize = 13f; setPadding(0, dp(6), 0, 0) }
-            fun upd(v: Int) { lab.text = "$label: $v % del nivel" }
+            fun upd(v: Int) { lab.text = "$label: $v % $unit" }
             upd(get())
             target.addView(lab)
             val bar = SeekBar(this).apply {
@@ -932,6 +936,11 @@ class HdrTunerActivity : Activity() {
         group("Nivel distinto por lente", HdrEngine.perLens(this), { HdrEngine.setPerLens(this, it) },
             "Porcentaje del nivel elegido arriba (en pasos de luz). 100 % = igual; la frontal arranca en 60 %.") { g ->
             for (l in lensOrder) pctRow(g, l.label, { HdrEngine.lensPct(this, l) }, { HdrEngine.setLensPct(this, l, it) })
+        }
+
+        group("Intensidad de mejora distinta por lente", HdrEngine.enhancePerLens(this), { HdrEngine.setEnhancePerLens(this, it) },
+            "Porcentaje de la intensidad elegida arriba, por lente. 100 % = igual. La frontal arranca más baja por las caras.") { g ->
+            for (l in lensOrder) pctRow(g, l.label, { HdrEngine.enhanceLensPct(this, l) }, { HdrEngine.setEnhanceLensPct(this, l, it) }, "de la intensidad")
         }
 
         android.app.AlertDialog.Builder(this)
