@@ -63,6 +63,9 @@ object HdrEngine {
     /** "stock" (ilumina casi toda la foto, como Motorola) o "luces" (solo cielo, lámparas, reflejos). */
     fun style(ctx: Context) = p(ctx).getString("style", "stock") ?: "stock"
     fun setStyle(ctx: Context, s: String) = p(ctx).edit().putString("style", s).apply()
+    /** Mejorar fotos en el automático: además de ajustar el HDR, guarda una copia mejorada (luz/detalle). */
+    fun autoEnhance(ctx: Context) = p(ctx).getBoolean("autoEnhance", false)
+    fun setAutoEnhance(ctx: Context, on: Boolean) = p(ctx).edit().putBoolean("autoEnhance", on).apply()
 
     // ------------------------------------------------------------------ lente
 
@@ -241,6 +244,28 @@ object HdrEngine {
         val g = gainJpeg(plain, st == "luces") ?: return null
         val out = GainMapAdder.build(plain, g, stops, added = !native, style = st) ?: return null
         return Result(out, plan.boost, plan.lens, plan.scene, if (info == null) "agregada" else "estilo $st", plan.steps)
+    }
+
+    /**
+     * Copia MEJORADA (luz/detalle, PhotoEnhancer) con el HDR regenerado al nivel que corresponde. No recorta.
+     * Devuelve los bytes del archivo mejorado, o null si no se pudo.
+     */
+    fun renderEnhanced(ctx: Context, src: ByteArray, allowAdd: Boolean,
+                       baseOverride: Double? = null, styleOverride: String? = null): ByteArray? {
+        val info = UltraHdrTuner.analyze(src)
+        val plain = if (info != null) (GainMapAdder.strip(src) ?: return null) else src
+        val bmp = BitmapFactory.decodeByteArray(plain, 0, plain.size) ?: return null
+        val enhBmp = PhotoEnhancer.enhance(bmp, PhotoEnhancer.DEFAULT_T); bmp.recycle()
+        val bos = ByteArrayOutputStream()
+        enhBmp.compress(Bitmap.CompressFormat.JPEG, 95, bos); enhBmp.recycle()
+        val enhPlain = bos.toByteArray()
+        if (info == null && !allowAdd) return enhPlain
+        val native = info != null && (GainMapAdder.marks(src)?.added != true)
+        val plan = levelFor(ctx, src, native, baseOverride)
+        val st = styleOverride ?: style(ctx)
+        val stops = ln(plan.boost) / ln(2.0)
+        val g = gainJpeg(enhPlain, st == "luces") ?: return enhPlain
+        return GainMapAdder.build(enhPlain, g, stops, added = true, style = st) ?: enhPlain
     }
 
     /**

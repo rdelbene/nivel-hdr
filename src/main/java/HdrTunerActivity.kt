@@ -884,6 +884,9 @@ class HdrTunerActivity : Activity() {
         box.addView(sw("Estilo: solo las luces", HdrEngine.style(this) == "luces") { HdrEngine.setStyle(this, if (it) "luces" else "stock") })
         box.addView(note("Apagado: como la stock (ilumina casi toda la foto). Prendido: la foto queda normal y brillan solo cielo, lámparas y reflejos."))
 
+        box.addView(sw("Mejorar fotos (crear copia)", HdrEngine.autoEnhance(this)) { HdrEngine.setAutoEnhance(this, it) })
+        box.addView(note("El automático, además de ajustar el HDR, guarda una copia mejorada (luz, contraste y detalle), sin recortar. La original queda intacta. Más lento y ocupa el doble."))
+
         // fila de porcentaje: etiqueta + − barra + (0 a 200 % de a 5 %)
         fun pctRow(target: LinearLayout, label: String, get: () -> Int, set: (Int) -> Unit) {
             val lab = TextView(this).apply { textSize = 13f; setPadding(0, dp(6), 0, 0) }

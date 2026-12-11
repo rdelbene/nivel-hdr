@@ -122,11 +122,33 @@ object AutoHdr {
      */
     fun processOne(ctx: Context, id: Long, f: File, rel: String): Pair<Int, String> {
         val src = f.readBytes()
-        val r = HdrEngine.render(ctx, src, rel.startsWith("DCIM/Camera"), lensRules = true) ?: return ONE_SKIPPED to f.path
+        val r = HdrEngine.render(ctx, src, rel.startsWith("DCIM/Camera"), lensRules = true)
+        if (HdrEngine.autoEnhance(ctx)) saveEnhancedCopy(ctx, src, f, rel) // además, copia mejorada
+        if (r == null) return ONE_SKIPPED to f.path
         var res = ONE_SAME
         if (r.kind != "igual") { writeBytes(f, src, r.bytes); res = ONE_CHANGED }
         val newPath = renameWithLevel(ctx, id, f, r.boost) // el nivel queda en el nombre
         return res to (newPath ?: f.path)
+    }
+
+    /** Guarda la copia mejorada como foto nueva, en la misma carpeta, marcada como propia de la app (no se reprocesa). */
+    private fun saveEnhancedCopy(ctx: Context, src: ByteArray, f: File, rel: String) {
+        try {
+            val enh = HdrEngine.renderEnhanced(ctx, src, rel.startsWith("DCIM/Camera")) ?: return
+            val dot = f.name.lastIndexOf('.')
+            val base = if (dot > 0) f.name.substring(0, dot) else f.name
+            val name = SUFFIX.replace(base, "") + "_mejorada.jpg"
+            val cv = android.content.ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                put(MediaStore.Images.Media.RELATIVE_PATH, rel)
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val uri = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv) ?: return
+            ctx.contentResolver.openOutputStream(uri)?.use { it.write(enh) }
+            ctx.contentResolver.update(uri, android.content.ContentValues().apply {
+                put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+        } catch (_: Exception) {}
     }
 
     class BatchStats(var total: Int = 0, var changed: Int = 0, var same: Int = 0, var skipped: Int = 0, var errors: Int = 0)
