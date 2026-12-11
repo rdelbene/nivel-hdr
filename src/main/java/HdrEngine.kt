@@ -275,6 +275,13 @@ object HdrEngine {
      * Copia MEJORADA (luz/detalle, PhotoEnhancer) con el HDR regenerado al nivel que corresponde. No recorta.
      * Devuelve los bytes del archivo mejorado, o null si no se pudo.
      */
+    /** Nivel (boost) que llevará la copia mejorada de [src], para nombrarla igual que el original. */
+    fun enhancedBoost(ctx: Context, src: ByteArray, baseOverride: Double? = null): Double {
+        val info = UltraHdrTuner.analyze(src)
+        val native = info != null && (GainMapAdder.marks(src)?.added != true)
+        return levelFor(ctx, src, native, baseOverride).boost
+    }
+
     fun renderEnhanced(ctx: Context, src: ByteArray, allowAdd: Boolean,
                        baseOverride: Double? = null, styleOverride: String? = null): ByteArray? {
         val info = UltraHdrTuner.analyze(src)

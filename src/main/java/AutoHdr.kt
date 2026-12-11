@@ -124,7 +124,7 @@ object AutoHdr {
     fun processOne(ctx: Context, id: Long, f: File, rel: String): Pair<Int, String> {
         val src = f.readBytes()
         val r = HdrEngine.render(ctx, src, rel.startsWith("DCIM/Camera"), lensRules = true)
-        if (HdrEngine.autoEnhance(ctx)) saveEnhancedCopy(ctx, src, f, rel) // además, copia mejorada
+        if (HdrEngine.autoEnhance(ctx)) saveEnhancedCopy(ctx, src, f, rel, r?.boost) // además, copia mejorada
         if (r == null) return ONE_SKIPPED to f.path
         var res = ONE_SAME
         if (r.kind != "igual") { writeBytes(f, src, r.bytes); res = ONE_CHANGED }
@@ -132,13 +132,19 @@ object AutoHdr {
         return res to (newPath ?: f.path)
     }
 
+    /** Nombre de la copia mejorada: igual que el original (con su _HDRxx) + _mejorada. */
+    private fun mejoradaName(origName: String, boost: Double?): String {
+        val dot = origName.lastIndexOf('.')
+        var base = SUFFIX.replace(if (dot > 0) origName.substring(0, dot) else origName, "")
+        if (boost != null) base += "_HDRx" + String.format(java.util.Locale.US, "%.1f", boost)
+        return base + "_mejorada.jpg"
+    }
+
     /** Guarda la copia mejorada como foto nueva, en la misma carpeta, marcada como propia de la app (no se reprocesa). */
-    private fun saveEnhancedCopy(ctx: Context, src: ByteArray, f: File, rel: String) {
+    private fun saveEnhancedCopy(ctx: Context, src: ByteArray, f: File, rel: String, boost: Double?) {
         try {
             val enh = HdrEngine.renderEnhanced(ctx, src, rel.startsWith("DCIM/Camera")) ?: return
-            val dot = f.name.lastIndexOf('.')
-            val base = if (dot > 0) f.name.substring(0, dot) else f.name
-            val name = SUFFIX.replace(base, "") + "_mejorada.jpg"
+            val name = mejoradaName(f.name, boost)
             val cv = android.content.ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, name)
                 put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
@@ -160,10 +166,9 @@ object AutoHdr {
             ctx.contentResolver.query(uri, arrayOf(MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.RELATIVE_PATH), null, null, null)?.use { c ->
                 if (c.moveToFirst()) { name = c.getString(0) ?: name; rel = c.getString(1) ?: rel }
             }
+            val boost = try { HdrEngine.enhancedBoost(ctx, src, baseOverride) } catch (_: Exception) { null }
             val enh = HdrEngine.renderEnhanced(ctx, src, rel.startsWith("DCIM/Camera"), baseOverride) ?: return false
-            val dot = name.lastIndexOf('.')
-            val base = if (dot > 0) name.substring(0, dot) else name
-            val outName = SUFFIX.replace(base, "") + "_mejorada.jpg"
+            val outName = mejoradaName(name, boost)
             val cv = android.content.ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, outName)
                 put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
