@@ -890,8 +890,10 @@ class HdrTunerActivity : Activity() {
         box.addView(sw("Estilo: solo las luces", HdrEngine.style(this) == "luces") { HdrEngine.setStyle(this, if (it) "luces" else "stock") })
         box.addView(note("Apagado: como la stock (ilumina casi toda la foto). Prendido: la foto queda normal y brillan solo cielo, lámparas y reflejos."))
 
-        box.addView(sw("Mejorar fotos (crear copia)", HdrEngine.autoEnhance(this)) { HdrEngine.setAutoEnhance(this, it) })
-        box.addView(note("El automático, además de ajustar el HDR, guarda una copia mejorada (luz, contraste y detalle), sin recortar. La original queda intacta. Más lento y ocupa el doble."))
+        box.addView(sw("Mejorar fotos (automático)", HdrEngine.autoEnhance(this)) { HdrEngine.setAutoEnhance(this, it) })
+        box.addView(note("El automático, además del HDR, genera la versión mejorada (luz, contraste y detalle), sin recortar. Abajo elegís si guarda las dos o solo la mejorada. Más lento."))
+        box.addView(sw("Guardar solo la mejorada (no duplicar)", HdrEngine.enhanceReplace(this)) { HdrEngine.setEnhanceReplace(this, it) })
+        box.addView(note("Con la mejora activa: apagado guarda las dos (original con HDR + mejorada); prendido guarda solo la mejorada y reemplaza el original. Si la mejora está desactivada, guarda solo el original con HDR."))
 
         box.addView(TextView(this).apply { text = "Intensidad de la mejora"; textSize = 13f; setPadding(0, dp(6), 0, dp(2)) })
         box.addView(android.widget.RadioGroup(this).apply {

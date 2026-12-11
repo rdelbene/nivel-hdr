@@ -124,6 +124,16 @@ object AutoHdr {
     fun processOne(ctx: Context, id: Long, f: File, rel: String): Pair<Int, String> {
         val src = f.readBytes()
         val r = HdrEngine.render(ctx, src, rel.startsWith("DCIM/Camera"), lensRules = true)
+        // Modo "solo la mejorada": reemplaza el original en su lugar, no duplica
+        if (HdrEngine.autoEnhance(ctx) && HdrEngine.enhanceReplace(ctx)) {
+            val enh = HdrEngine.renderEnhanced(ctx, src, rel.startsWith("DCIM/Camera"))
+            if (enh != null) {
+                writeBytes(f, src, enh)
+                val newPath = renameTo(ctx, id, f, mejoradaName(f.name, r?.boost))
+                return ONE_CHANGED to (newPath ?: f.path)
+            }
+            // si la mejora falla, cae al flujo normal (guarda el original con HDR)
+        }
         if (HdrEngine.autoEnhance(ctx)) saveEnhancedCopy(ctx, src, f, rel, r?.boost) // además, copia mejorada
         if (r == null) return ONE_SKIPPED to f.path
         var res = ONE_SAME
@@ -233,8 +243,11 @@ object AutoHdr {
      * Renombra la foto para que lleve el nivel. Primero por MediaStore (mantiene la misma foto en la galería);
      * si no deja, renombra el archivo y avisa a la galería. Devuelve la ruta nueva o null si no cambió.
      */
-    fun renameWithLevel(ctx: Context, id: Long, f: File, boost: Double): String? {
-        val newName = nameWithLevel(f.name, boost)
+    fun renameWithLevel(ctx: Context, id: Long, f: File, boost: Double): String? =
+        renameTo(ctx, id, f, nameWithLevel(f.name, boost))
+
+    /** Renombra la foto (por MediaStore o, si no deja, el archivo). Devuelve la ruta nueva o null si no cambió. */
+    fun renameTo(ctx: Context, id: Long, f: File, newName: String): String? {
         if (newName == f.name) return null
         val uri = android.content.ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
         try {

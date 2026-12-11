@@ -55,6 +55,9 @@ object HdrEngine {
         val pct = if (enhancePerLens(ctx)) enhanceLensPct(ctx, lens) else 100
         return (enhanceBaseT(ctx) * pct / 100f).coerceIn(0f, 1f)
     }
+    /** Con la mejora activa: true = guarda solo la mejorada (reemplaza el original); false = guarda las dos. */
+    fun enhanceReplace(ctx: Context) = p(ctx).getBoolean("enhReplace", false)
+    fun setEnhanceReplace(ctx: Context, on: Boolean) = p(ctx).edit().putBoolean("enhReplace", on).apply()
 
     /** Tramos de zoom digital (recorte) con su porcentaje, editables. */
     enum class ZoomBand(val label: String, val key: String, val upTo: Double, val defPct: Int) {
