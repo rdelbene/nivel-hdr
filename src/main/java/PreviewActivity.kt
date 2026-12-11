@@ -152,6 +152,10 @@ class PreviewActivity : Activity() {
         row.addView(pill("Reemplazar", Color.rgb(0, 224, 150), Color.BLACK) { done(true) },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(6) })
         bottom.addView(row)
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
+        row2.addView(pill("Mejorar (guardar copia)", Color.rgb(80, 110, 230), Color.WHITE) { enhanceAndSave() },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        bottom.addView(row2)
         root.addView(bottom, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         setContentView(root)
         showLevel()
@@ -199,5 +203,15 @@ class PreviewActivity : Activity() {
     private fun done(replace: Boolean) {
         setResult(RESULT_OK, Intent().putExtra(EXTRA_URI, uri).putExtra(EXTRA_LEVEL, level).putExtra(EXTRA_REPLACE, replace))
         finish()
+    }
+
+    /** Mejora manual: guarda una copia mejorada (luz/detalle) de esta foto, al nivel elegido. */
+    private fun enhanceAndSave() {
+        if (src == null) return
+        main.post { state.text = "Mejorando…" }
+        io.execute {
+            val ok = try { AutoHdr.saveEnhancedFromUri(this@PreviewActivity, uri, level) } catch (_: Exception) { false }
+            main.post { state.text = if (ok) "Copia mejorada guardada en la galería" else "No se pudo mejorar esta foto" }
+        }
     }
 }

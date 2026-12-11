@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.Context
 import android.media.MediaScannerConnection
 import android.os.Environment
+import android.net.Uri
 import android.provider.MediaStore
 import java.io.File
 import java.io.RandomAccessFile
@@ -149,6 +150,31 @@ object AutoHdr {
             ctx.contentResolver.update(uri, android.content.ContentValues().apply {
                 put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
         } catch (_: Exception) {}
+    }
+
+    /** Mejora MANUAL: genera y guarda la copia mejorada de la foto [uri], al nivel [baseOverride]. true si guardó. */
+    fun saveEnhancedFromUri(ctx: Context, uri: Uri, baseOverride: Double? = null): Boolean {
+        return try {
+            val src = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return false
+            var name = "IMG.jpg"; var rel = "DCIM/Camera/"
+            ctx.contentResolver.query(uri, arrayOf(MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.RELATIVE_PATH), null, null, null)?.use { c ->
+                if (c.moveToFirst()) { name = c.getString(0) ?: name; rel = c.getString(1) ?: rel }
+            }
+            val enh = HdrEngine.renderEnhanced(ctx, src, rel.startsWith("DCIM/Camera"), baseOverride) ?: return false
+            val dot = name.lastIndexOf('.')
+            val base = if (dot > 0) name.substring(0, dot) else name
+            val outName = SUFFIX.replace(base, "") + "_mejorada.jpg"
+            val cv = android.content.ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, outName)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                put(MediaStore.Images.Media.RELATIVE_PATH, rel)
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val u = ctx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv) ?: return false
+            ctx.contentResolver.openOutputStream(u)?.use { it.write(enh) }
+            ctx.contentResolver.update(u, android.content.ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+            true
+        } catch (_: Exception) { false }
     }
 
     class BatchStats(var total: Int = 0, var changed: Int = 0, var same: Int = 0, var skipped: Int = 0, var errors: Int = 0)

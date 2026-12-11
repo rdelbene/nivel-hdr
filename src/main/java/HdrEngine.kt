@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.media.ExifInterface
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import kotlin.math.ln
 import kotlin.math.pow
 
@@ -246,6 +247,30 @@ object HdrEngine {
         return Result(out, plan.boost, plan.lens, plan.scene, if (info == null) "agregada" else "estilo $st", plan.steps)
     }
 
+    /** Copia a [toJpeg] los datos EXIF de [fromJpeg] (orientación, fecha, GPS, cámara). Clave: la orientación. */
+    private fun copyExif(ctx: Context, fromJpeg: ByteArray, toJpeg: ByteArray): ByteArray {
+        return try {
+            val tmp = File.createTempFile("enh", ".jpg", ctx.cacheDir)
+            tmp.writeBytes(toJpeg)
+            val from = ExifInterface(ByteArrayInputStream(fromJpeg))
+            val to = ExifInterface(tmp.absolutePath)
+            val tags = arrayOf(
+                ExifInterface.TAG_ORIENTATION, ExifInterface.TAG_DATETIME, ExifInterface.TAG_DATETIME_ORIGINAL,
+                ExifInterface.TAG_DATETIME_DIGITIZED, ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL,
+                ExifInterface.TAG_FOCAL_LENGTH, ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM,
+                ExifInterface.TAG_F_NUMBER, ExifInterface.TAG_EXPOSURE_TIME,
+                ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, ExifInterface.TAG_DIGITAL_ZOOM_RATIO,
+                ExifInterface.TAG_WHITE_BALANCE,
+                ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LATITUDE_REF,
+                ExifInterface.TAG_GPS_LONGITUDE, ExifInterface.TAG_GPS_LONGITUDE_REF,
+                ExifInterface.TAG_GPS_ALTITUDE, ExifInterface.TAG_GPS_ALTITUDE_REF,
+                ExifInterface.TAG_GPS_TIMESTAMP, ExifInterface.TAG_GPS_DATESTAMP)
+            for (t in tags) from.getAttribute(t)?.let { to.setAttribute(t, it) }
+            to.saveAttributes()
+            val out = tmp.readBytes(); tmp.delete(); out
+        } catch (_: Exception) { toJpeg }
+    }
+
     /**
      * Copia MEJORADA (luz/detalle, PhotoEnhancer) con el HDR regenerado al nivel que corresponde. No recorta.
      * Devuelve los bytes del archivo mejorado, o null si no se pudo.
@@ -258,7 +283,8 @@ object HdrEngine {
         val enhBmp = PhotoEnhancer.enhance(bmp, PhotoEnhancer.DEFAULT_T); bmp.recycle()
         val bos = ByteArrayOutputStream()
         enhBmp.compress(Bitmap.CompressFormat.JPEG, 95, bos); enhBmp.recycle()
-        val enhPlain = bos.toByteArray()
+        val enhPlainRaw = bos.toByteArray()
+        val enhPlain = copyExif(ctx, plain, enhPlainRaw)
         if (info == null && !allowAdd) return enhPlain
         val native = info != null && (GainMapAdder.marks(src)?.added != true)
         val plan = levelFor(ctx, src, native, baseOverride)
