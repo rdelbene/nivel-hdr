@@ -894,7 +894,18 @@ class HdrTunerActivity : Activity() {
         box.addView(note("El automático, además de ajustar el HDR, guarda una copia mejorada (luz, contraste y detalle), sin recortar. La original queda intacta. Más lento y ocupa el doble."))
 
         box.addView(TextView(this).apply { text = "Intensidad de la mejora"; textSize = 13f; setPadding(0, dp(6), 0, dp(2)) })
-        box.addView(group(listOf("Suave", "Medio", "Fuerte"), HdrEngine.enhancePresetIdx(this)) { HdrEngine.setEnhancePresetIdx(this, it); updateAuto() })
+        box.addView(android.widget.RadioGroup(this).apply {
+            orientation = android.widget.RadioGroup.HORIZONTAL
+            listOf("Suave", "Medio", "Fuerte").forEachIndexed { i, t ->
+                addView(android.widget.RadioButton(this@HdrTunerActivity).apply {
+                    text = t; id = View.generateViewId(); isChecked = i == HdrEngine.enhancePresetIdx(this@HdrTunerActivity)
+                })
+            }
+            setOnCheckedChangeListener { _, checkedId ->
+                val idx = (0 until childCount).indexOfFirst { getChildAt(it).id == checkedId }
+                if (idx >= 0) { HdrEngine.setEnhancePresetIdx(this@HdrTunerActivity, idx); updateAuto() }
+            }
+        })
         box.addView(note("Suave = sutil. Medio = recomendado. Fuerte = más marcado (puede recalentar caras y resaltar ruido). Vale para el automático y el manual."))
 
         // fila de porcentaje: etiqueta + − barra + (0 a 200 % de a 5 %)
