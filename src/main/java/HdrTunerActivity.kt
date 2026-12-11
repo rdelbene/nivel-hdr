@@ -424,19 +424,25 @@ class HdrTunerActivity : Activity() {
             val lvl = cell.findViewWithTag<TextView>("lvl")
             val meta = metas[uri]
             if (meta == null) { lvl.visibility = View.GONE; loadMeta(uri) } else {
-                val pending = isPending(uri)
+                val enhanced = (names[uri] ?: "").contains("_mejorada")
+                val pending = isPending(uri) && !enhanced
                 lvl.visibility = View.VISIBLE
                 // lente · zoom (si hay recorte) · nivel
                 val parts = mutableListOf<String>()
                 meta.lens?.let { parts += it }
                 meta.zoom?.let { z -> if (meta.crop > 1.05) parts += if (z >= 10) "zoom %.0f".format(z) else "zoom %.1f".format(z) }
                 parts += if (meta.level == null) "sin HDR" else "HDR %.1f".format(meta.level)
-                if (pending && meta.level != null) parts += "sin ajustar"
+                if (enhanced) parts += "mejorada"
+                else if (pending && meta.level != null) parts += "sin ajustar"
                 lvl.text = parts.joinToString(" · ")
                 lvl.setTextColor(if (pending) Color.BLACK else Color.WHITE)
                 lvl.background = GradientDrawable().apply {
                     cornerRadius = dp(8).toFloat()
-                    setColor(if (pending) Color.rgb(255, 170, 0) else Color.argb(170, 0, 0, 0))
+                    setColor(when {
+                        enhanced -> Color.rgb(80, 110, 230)
+                        pending -> Color.rgb(255, 170, 0)
+                        else -> Color.argb(170, 0, 0, 0)
+                    })
                 }
             }
             val sel = uri in selected
