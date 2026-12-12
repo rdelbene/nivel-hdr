@@ -876,40 +876,15 @@ class HdrTunerActivity : Activity() {
             setOnCheckedChangeListener { _, v -> f(v); updateAuto() }
         }
         fun note(t: String) = TextView(this).apply { text = t; textSize = 12f; setTextColor(Color.GRAY); setPadding(0, 0, 0, dp(6)) }
-
-        // ---- Ultra HDR por lente
-        box.addView(TextView(this).apply { text = "Ultra HDR por lente"; textSize = 16f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, dp(6), 0, dp(2)) })
-        val lensOrder = listOf(HdrEngine.Lens.UW, HdrEngine.Lens.MAIN, HdrEngine.Lens.TELE, HdrEngine.Lens.FRONT)
-        for (l in lensOrder) {
-            val name = when (l) { HdrEngine.Lens.UW -> "x0.5"; HdrEngine.Lens.MAIN -> "x1"; HdrEngine.Lens.TELE -> "x3"; HdrEngine.Lens.FRONT -> "Frontal" }
-            box.addView(sw(name, HdrEngine.lensOn(this, l)) { HdrEngine.setLensOn(this, l, it) })
+        // título de sección, con línea divisoria arriba (salvo la primera)
+        fun section(title: String, first: Boolean = false) {
+            if (!first) box.addView(View(this).apply {
+                setBackgroundColor(Color.argb(45, 128, 128, 128))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { setMargins(0, dp(18), 0, dp(10)) }
+            })
+            box.addView(TextView(this).apply { text = title; textSize = 19f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, if (first) 0 else dp(2), 0, dp(6)) })
         }
-        box.addView(note("Para el automático. Apagado en la x1: la foto queda en ×1 (sin luz extra, se puede volver a subir). " +
-            "Apagado en x0.5, x3 o frontal: no se les agrega. Prendido en esas: se agrega con la misma curva de la x1, sin recomprimir."))
-
-        box.addView(sw("Estilo: solo las luces", HdrEngine.style(this) == "luces") { HdrEngine.setStyle(this, if (it) "luces" else "stock") })
-        box.addView(note("Apagado: como la stock (ilumina casi toda la foto). Prendido: la foto queda normal y brillan solo cielo, lámparas y reflejos."))
-
-        box.addView(sw("Mejorar fotos (automático)", HdrEngine.autoEnhance(this)) { HdrEngine.setAutoEnhance(this, it) })
-        box.addView(note("El automático, además del HDR, genera la versión mejorada (luz, contraste y detalle), sin recortar. Abajo elegís si guarda las dos o solo la mejorada. Más lento."))
-        box.addView(sw("Guardar solo la mejorada (no duplicar)", HdrEngine.enhanceReplace(this)) { HdrEngine.setEnhanceReplace(this, it) })
-        box.addView(note("Con la mejora activa: apagado guarda las dos (original con HDR + mejorada); prendido guarda solo la mejorada y reemplaza el original. Si la mejora está desactivada, guarda solo el original con HDR."))
-
-        box.addView(TextView(this).apply { text = "Intensidad de la mejora"; textSize = 13f; setPadding(0, dp(6), 0, dp(2)) })
-        box.addView(android.widget.RadioGroup(this).apply {
-            orientation = android.widget.RadioGroup.HORIZONTAL
-            listOf("Suave", "Medio", "Fuerte").forEachIndexed { i, t ->
-                addView(android.widget.RadioButton(this@HdrTunerActivity).apply {
-                    text = t; id = View.generateViewId(); isChecked = i == HdrEngine.enhancePresetIdx(this@HdrTunerActivity)
-                })
-            }
-            setOnCheckedChangeListener { _, checkedId ->
-                val idx = (0 until childCount).indexOfFirst { getChildAt(it).id == checkedId }
-                if (idx >= 0) { HdrEngine.setEnhancePresetIdx(this@HdrTunerActivity, idx); updateAuto() }
-            }
-        })
-        box.addView(note("Suave = sutil. Medio = recomendado. Fuerte = más marcado (puede recalentar caras y resaltar ruido). Vale para el automático y el manual."))
-
+        fun subhead(t: String) { box.addView(TextView(this).apply { text = t; textSize = 15f; typeface = Typeface.DEFAULT_BOLD; setPadding(0, dp(8), 0, dp(2)) }) }
         // fila de porcentaje: etiqueta + − barra + (0 a 200 % de a 5 %)
         fun pctRow(target: LinearLayout, label: String, get: () -> Int, set: (Int) -> Unit, unit: String = "del nivel") {
             val lab = TextView(this).apply { textSize = 13f; setPadding(0, dp(6), 0, 0) }
@@ -936,6 +911,23 @@ class HdrTunerActivity : Activity() {
             box.addView(inner)
         }
 
+        val lensOrder = listOf(HdrEngine.Lens.UW, HdrEngine.Lens.MAIN, HdrEngine.Lens.TELE, HdrEngine.Lens.FRONT)
+
+        // ================= SECCIÓN: Ultra HDR =================
+        section("Ultra HDR", first = true)
+        box.addView(note("El ajuste de brillo HDR de la foto (lo que viene haciendo Nivel HDR)."))
+
+        subhead("Prendido en cada lente")
+        for (l in lensOrder) {
+            val name = when (l) { HdrEngine.Lens.UW -> "x0.5"; HdrEngine.Lens.MAIN -> "x1"; HdrEngine.Lens.TELE -> "x3"; HdrEngine.Lens.FRONT -> "Frontal" }
+            box.addView(sw(name, HdrEngine.lensOn(this, l)) { HdrEngine.setLensOn(this, l, it) })
+        }
+        box.addView(note("Para el automático. Apagado en la x1: la foto queda en ×1 (sin luz extra, se puede volver a subir). " +
+            "Apagado en x0.5, x3 o frontal: no se les agrega. Prendido en esas: se agrega con la misma curva de la x1, sin recomprimir."))
+
+        box.addView(sw("Estilo: solo las luces", HdrEngine.style(this) == "luces") { HdrEngine.setStyle(this, if (it) "luces" else "stock") })
+        box.addView(note("Apagado: como la stock (ilumina casi toda la foto). Prendido: la foto queda normal y brillan solo cielo, lámparas y reflejos."))
+
         group("Nivel según el zoom", HdrEngine.zoomOn(this), { HdrEngine.setZoomOn(this, it) },
             "Con zoom digital (recorte) se usa este porcentaje del nivel, en pasos de luz. Ejemplo: x3 a 25x = recorte 8x → tramo 5x a 15x.") { g ->
             for (b in HdrEngine.ZoomBand.values()) pctRow(g, b.label, { HdrEngine.zoomPct(this, b) }, { HdrEngine.setZoomPct(this, b, it) })
@@ -951,7 +943,31 @@ class HdrTunerActivity : Activity() {
             for (l in lensOrder) pctRow(g, l.label, { HdrEngine.lensPct(this, l) }, { HdrEngine.setLensPct(this, l, it) })
         }
 
-        group("Intensidad de mejora distinta por lente", HdrEngine.enhancePerLens(this), { HdrEngine.setEnhancePerLens(this, it) },
+        // ================= SECCIÓN: Mejorar fotos =================
+        section("Mejorar fotos")
+        box.addView(note("Una copia con más luz, contraste, detalle y color, además del HDR. Opcional. El original siempre se conserva (salvo que elijas lo contrario abajo)."))
+
+        box.addView(sw("Activar en el automático", HdrEngine.autoEnhance(this)) { HdrEngine.setAutoEnhance(this, it) })
+        box.addView(note("Cada foto nueva genera, además del HDR, su versión mejorada (sin recortar). Más lento. También podés mejorar a mano cualquier foto desde la vista previa."))
+        box.addView(sw("Guardar solo la mejorada (no duplicar)", HdrEngine.enhanceReplace(this)) { HdrEngine.setEnhanceReplace(this, it) })
+        box.addView(note("Con la mejora activa: apagado guarda las dos (original con HDR + mejorada); prendido guarda solo la mejorada y reemplaza el original. Si la mejora está desactivada, guarda solo el original con HDR."))
+
+        subhead("Intensidad")
+        box.addView(android.widget.RadioGroup(this).apply {
+            orientation = android.widget.RadioGroup.HORIZONTAL
+            listOf("Suave", "Medio", "Fuerte").forEachIndexed { i, t ->
+                addView(android.widget.RadioButton(this@HdrTunerActivity).apply {
+                    text = t; id = View.generateViewId(); isChecked = i == HdrEngine.enhancePresetIdx(this@HdrTunerActivity)
+                })
+            }
+            setOnCheckedChangeListener { _, checkedId ->
+                val idx = (0 until childCount).indexOfFirst { getChildAt(it).id == checkedId }
+                if (idx >= 0) { HdrEngine.setEnhancePresetIdx(this@HdrTunerActivity, idx); updateAuto() }
+            }
+        })
+        box.addView(note("Suave = sutil. Medio = recomendado. Fuerte = más marcado (puede recalentar caras y resaltar ruido). Vale para el automático y el manual."))
+
+        group("Intensidad distinta por lente", HdrEngine.enhancePerLens(this), { HdrEngine.setEnhancePerLens(this, it) },
             "Porcentaje de la intensidad elegida arriba, por lente. 100 % = igual. La frontal arranca más baja por las caras.") { g ->
             for (l in lensOrder) pctRow(g, l.label, { HdrEngine.enhanceLensPct(this, l) }, { HdrEngine.setEnhanceLensPct(this, l, it) }, "de la intensidad")
         }
