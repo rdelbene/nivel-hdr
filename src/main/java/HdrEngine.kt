@@ -266,28 +266,47 @@ object HdrEngine {
         return Result(out, plan.boost, plan.lens, plan.scene, if (info == null) "agregada" else "estilo $st", plan.steps)
     }
 
-    /** Copia a [toJpeg] los datos EXIF de [fromJpeg] (orientación, fecha, GPS, cámara). Clave: la orientación. */
-    private fun copyExif(ctx: Context, fromJpeg: ByteArray, toJpeg: ByteArray): ByteArray {
+    /**
+     * Transplanta el bloque EXIF entero (segmento APP1 "Exif") del JPEG [from] al JPEG [to], sin perder
+     * ningún campo (orientación, fecha, GPS, cámara, lente, ISO, apertura, maker notes...). Al recomprimir
+     * con Bitmap.compress se pierde todo el EXIF; esto lo devuelve completo. Si algo falla, deja [to] como está.
+     */
+    private fun copyExif(ctx: Context, from: ByteArray, to: ByteArray): ByteArray {
         return try {
-            val tmp = File.createTempFile("enh", ".jpg", ctx.cacheDir)
-            tmp.writeBytes(toJpeg)
-            val from = ExifInterface(ByteArrayInputStream(fromJpeg))
-            val to = ExifInterface(tmp.absolutePath)
-            val tags = arrayOf(
-                ExifInterface.TAG_ORIENTATION, ExifInterface.TAG_DATETIME, ExifInterface.TAG_DATETIME_ORIGINAL,
-                ExifInterface.TAG_DATETIME_DIGITIZED, ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL,
-                ExifInterface.TAG_FOCAL_LENGTH, ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM,
-                ExifInterface.TAG_F_NUMBER, ExifInterface.TAG_EXPOSURE_TIME,
-                ExifInterface.TAG_DIGITAL_ZOOM_RATIO,
-                ExifInterface.TAG_WHITE_BALANCE,
-                ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LATITUDE_REF,
-                ExifInterface.TAG_GPS_LONGITUDE, ExifInterface.TAG_GPS_LONGITUDE_REF,
-                ExifInterface.TAG_GPS_ALTITUDE, ExifInterface.TAG_GPS_ALTITUDE_REF,
-                ExifInterface.TAG_GPS_TIMESTAMP, ExifInterface.TAG_GPS_DATESTAMP)
-            for (t in tags) from.getAttribute(t)?.let { to.setAttribute(t, it) }
-            to.saveAttributes()
-            val out = tmp.readBytes(); tmp.delete(); out
-        } catch (_: Exception) { toJpeg }
+            val exif = findApp1Exif(from) ?: return to
+            if (to.size < 2 || (to[0].toInt() and 0xff) != 0xFF || (to[1].toInt() and 0xff) != 0xD8) return to
+            // insertar después del SOI y, si existe, del APP0 (JFIF) que escribe Bitmap.compress
+            var pos = 2
+            if (to.size >= pos + 4 && (to[pos].toInt() and 0xff) == 0xFF && (to[pos + 1].toInt() and 0xff) == 0xE0) {
+                val len = ((to[pos + 2].toInt() and 0xff) shl 8) or (to[pos + 3].toInt() and 0xff)
+                pos += 2 + len
+            }
+            val out = ByteArrayOutputStream(to.size + exif.size)
+            out.write(to, 0, pos); out.write(exif); out.write(to, pos, to.size - pos)
+            out.toByteArray()
+        } catch (_: Exception) { to }
+    }
+
+    /** Devuelve el segmento APP1 "Exif" completo (FF E1 longitud + datos) del JPEG, o null si no tiene. */
+    private fun findApp1Exif(j: ByteArray): ByteArray? {
+        if (j.size < 4 || (j[0].toInt() and 0xff) != 0xFF || (j[1].toInt() and 0xff) != 0xD8) return null
+        var i = 2
+        while (i + 4 <= j.size) {
+            if ((j[i].toInt() and 0xff) != 0xFF) return null
+            val marker = j[i + 1].toInt() and 0xff
+            if (marker == 0xDA || marker == 0xD9) return null // SOS/EOI: ya no hay metadatos
+            if (marker == 0x01 || marker in 0xD0..0xD7) { i += 2; continue } // marcadores sin longitud
+            val len = ((j[i + 2].toInt() and 0xff) shl 8) or (j[i + 3].toInt() and 0xff)
+            val segEnd = i + 2 + len
+            if (len < 2 || segEnd > j.size) return null
+            if (marker == 0xE1 && len >= 8 &&
+                j[i + 4] == 'E'.code.toByte() && j[i + 5] == 'x'.code.toByte() &&
+                j[i + 6] == 'i'.code.toByte() && j[i + 7] == 'f'.code.toByte()) {
+                return j.copyOfRange(i, segEnd)
+            }
+            i = segEnd
+        }
+        return null
     }
 
     /**
