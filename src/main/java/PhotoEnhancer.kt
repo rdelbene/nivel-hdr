@@ -12,8 +12,7 @@ import kotlin.math.pow
  *  1) contraste local (unsharp de radio grande sobre la luz): da volumen, abre sombras sin aplanar — como un
  *     CLAHE simple, calculado a 1/4 para no gastar memoria ni tiempo.
  *  2) curva de sombras/luces: levanta las sombras y protege las luces (no quema).
- *  3) aplica la nueva luz al color por proporción y lo sube con VIBRANCE: realza los colores apagados,
- *     respeta los que ya están vivos y los tonos de piel, y deja el gris gris (respeta el tono/Pantone).
+ *  3) aplica la nueva luz al color por proporción y sube un poco la saturación (respeta el tono/Pantone).
  *  4) nitidez fina (unsharp de radio 1).
  *
  * No recorta: el Bitmap sale del mismo tamaño que entró.
@@ -48,11 +47,8 @@ object PhotoEnhancer {
             lut[k] = (((1 - x) * shadow + x * highl) * 255.0).toFloat()
         }
 
-        // 3) nueva luz = curva( luz + contraste local ), aplicada al color por proporción.
-        //    El color sube con VIBRANCE: factor mayor en los colores apagados y ~1 en los ya vivos; los tonos
-        //    cálidos (piel, madera) reciben la mitad y los verdes un toque más. Como escala la desviación
-        //    respecto a la luz, el gris queda gris (no amplifica ruido de color).
-        val vibAmt = 0.8f * t
+        // 3) nueva luz = curva( luz + contraste local ), y se aplica al color por proporción + saturación
+        val sat = 1f + 0.10f * t
         val newLum = FloatArray(n)
         for (i in 0 until n) {
             val lc = (lum[i] + localAmt * (lum[i] - base[i])).coerceIn(0f, 255f)
@@ -60,18 +56,12 @@ object PhotoEnhancer {
             newLum[i] = nl
             val k = nl / lum[i].coerceAtLeast(1f)
             val p = px[i]
-            val r0 = ((p shr 16) and 255) * k
-            val g0 = ((p shr 8) and 255) * k
-            val b0 = (p and 255) * k
-            val mx = maxOf(r0, maxOf(g0, b0))
-            val mn = minOf(r0, minOf(g0, b0))
-            val sat01 = if (mx > 1f) (mx - mn) / mx else 0f
-            var vib = 1f + vibAmt * (1f - sat01)                                  // apagado sube, vivo casi nada
-            if (r0 >= g0 && r0 >= b0 && g0 >= b0) vib = 1f + (vib - 1f) * 0.5f     // cálidos/piel: mitad
-            else if (g0 >= r0 && g0 >= b0) vib = 1f + (vib - 1f) * 1.08f           // verdes: un toque más
-            val r = nl + (r0 - nl) * vib
-            val g = nl + (g0 - nl) * vib
-            val b = nl + (b0 - nl) * vib
+            var r = ((p shr 16) and 255) * k
+            var g = ((p shr 8) and 255) * k
+            var b = (p and 255) * k
+            r = nl + (r - nl) * sat
+            g = nl + (g - nl) * sat
+            b = nl + (b - nl) * sat
             px[i] = (0xff shl 24) or
                 (r.toInt().coerceIn(0, 255) shl 16) or
                 (g.toInt().coerceIn(0, 255) shl 8) or
