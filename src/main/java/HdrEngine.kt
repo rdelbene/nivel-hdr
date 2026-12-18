@@ -41,9 +41,9 @@ object HdrEngine {
     fun setLensOn(ctx: Context, l: Lens, on: Boolean) = p(ctx).edit().putBoolean("on_" + l.key, on).apply()
 
     // ---- intensidad de la mejora (copia mejorada): 3 presets + porcentaje por lente
-    private val ENH_PRESETS = floatArrayOf(0.40f, 0.55f, 0.70f) // suave, medio, fuerte
-    fun enhancePresetIdx(ctx: Context) = p(ctx).getInt("enhPreset", 1).coerceIn(0, 2)
-    fun setEnhancePresetIdx(ctx: Context, i: Int) = p(ctx).edit().putInt("enhPreset", i.coerceIn(0, 2)).apply()
+    private val ENH_PRESETS = floatArrayOf(0.40f, 0.47f, 0.55f, 0.70f) // suave, intermedio, medio, fuerte
+    fun enhancePresetIdx(ctx: Context) = p(ctx).getInt("enhPreset", 1).coerceIn(0, 3)
+    fun setEnhancePresetIdx(ctx: Context, i: Int) = p(ctx).edit().putInt("enhPreset", i.coerceIn(0, 3)).apply()
     fun enhanceBaseT(ctx: Context) = ENH_PRESETS[enhancePresetIdx(ctx)]
     fun enhancePerLens(ctx: Context) = p(ctx).getBoolean("enhPerLens", false)
     fun setEnhancePerLens(ctx: Context, on: Boolean) = p(ctx).edit().putBoolean("enhPerLens", on).apply()

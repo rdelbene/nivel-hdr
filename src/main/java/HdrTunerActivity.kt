@@ -955,7 +955,7 @@ class HdrTunerActivity : Activity() {
         subhead("Intensidad")
         box.addView(android.widget.RadioGroup(this).apply {
             orientation = android.widget.RadioGroup.HORIZONTAL
-            listOf("Suave", "Medio", "Fuerte").forEachIndexed { i, t ->
+            listOf("Suave", "Intermedio", "Medio", "Fuerte").forEachIndexed { i, t ->
                 addView(android.widget.RadioButton(this@HdrTunerActivity).apply {
                     text = t; id = View.generateViewId(); isChecked = i == HdrEngine.enhancePresetIdx(this@HdrTunerActivity)
                 })
