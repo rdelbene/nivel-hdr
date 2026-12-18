@@ -45,6 +45,7 @@ object HdrEngine {
     fun enhancePresetIdx(ctx: Context) = p(ctx).getInt("enhPreset", 1).coerceIn(0, 3)
     fun setEnhancePresetIdx(ctx: Context, i: Int) = p(ctx).edit().putInt("enhPreset", i.coerceIn(0, 3)).apply()
     fun enhanceBaseT(ctx: Context) = ENH_PRESETS[enhancePresetIdx(ctx)]
+    fun enhancePresetName(ctx: Context) = arrayOf("suave", "intermedio", "medio", "fuerte")[enhancePresetIdx(ctx)]
     fun enhancePerLens(ctx: Context) = p(ctx).getBoolean("enhPerLens", false)
     fun setEnhancePerLens(ctx: Context, on: Boolean) = p(ctx).edit().putBoolean("enhPerLens", on).apply()
     private fun enhLensDef(l: Lens) = when (l) { Lens.MAIN -> 100; Lens.UW -> 90; Lens.TELE -> 90; Lens.FRONT -> 60 }

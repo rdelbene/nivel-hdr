@@ -129,7 +129,7 @@ object AutoHdr {
             val enh = HdrEngine.renderEnhanced(ctx, src, rel.startsWith("DCIM/Camera"))
             if (enh != null) {
                 writeBytes(f, src, enh)
-                val newPath = renameTo(ctx, id, f, mejoradaName(f.name, r?.boost))
+                val newPath = renameTo(ctx, id, f, mejoradaName(f.name, r?.boost, HdrEngine.enhancePresetName(ctx)))
                 return ONE_CHANGED to (newPath ?: f.path)
             }
             // si la mejora falla, cae al flujo normal (guarda el original con HDR)
@@ -143,18 +143,18 @@ object AutoHdr {
     }
 
     /** Nombre de la copia mejorada: igual que el original (con su _HDRxx) + _mejorada. */
-    private fun mejoradaName(origName: String, boost: Double?): String {
+    private fun mejoradaName(origName: String, boost: Double?, preset: String): String {
         val dot = origName.lastIndexOf('.')
         var base = SUFFIX.replace(if (dot > 0) origName.substring(0, dot) else origName, "")
         if (boost != null) base += "_HDRx" + String.format(java.util.Locale.US, "%.1f", boost)
-        return base + "_mejorada.jpg"
+        return base + "_mejorada_" + preset + ".jpg"
     }
 
     /** Guarda la copia mejorada como foto nueva, en la misma carpeta, marcada como propia de la app (no se reprocesa). */
     private fun saveEnhancedCopy(ctx: Context, src: ByteArray, f: File, rel: String, boost: Double?) {
         try {
             val enh = HdrEngine.renderEnhanced(ctx, src, rel.startsWith("DCIM/Camera")) ?: return
-            val name = mejoradaName(f.name, boost)
+            val name = mejoradaName(f.name, boost, HdrEngine.enhancePresetName(ctx))
             val cv = android.content.ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, name)
                 put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
@@ -178,7 +178,7 @@ object AutoHdr {
             }
             val boost = try { HdrEngine.enhancedBoost(ctx, src, baseOverride) } catch (_: Exception) { null }
             val enh = HdrEngine.renderEnhanced(ctx, src, rel.startsWith("DCIM/Camera"), baseOverride) ?: return false
-            val outName = mejoradaName(name, boost)
+            val outName = mejoradaName(name, boost, HdrEngine.enhancePresetName(ctx))
             val cv = android.content.ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, outName)
                 put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
