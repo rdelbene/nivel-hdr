@@ -12,7 +12,8 @@ import kotlin.math.pow
  *  1) contraste local (unsharp de radio grande sobre la luz): da volumen, abre sombras sin aplanar — como un
  *     CLAHE simple, calculado a 1/4 para no gastar memoria ni tiempo.
  *  2) curva de sombras/luces: levanta las sombras y protege las luces (no quema).
- *  3) aplica la nueva luz al color por proporción y sube un poco la saturación (respeta el tono/Pantone).
+ *  3) aplica la nueva luz al color por proporción, sube un poco la saturación (respeta el tono/Pantone) y
+ *     baja a la mitad el calor que la propia mejora agrega (que la madera no quede naranja ni los blancos crema).
  *  4) nitidez fina (unsharp de radio 1).
  *
  * No recorta: el Bitmap sale del mismo tamaño que entró.
@@ -56,12 +57,19 @@ object PhotoEnhancer {
             newLum[i] = nl
             val k = nl / lum[i].coerceAtLeast(1f)
             val p = px[i]
-            var r = ((p shr 16) and 255) * k
+            val origR = (p shr 16) and 255
+            val origB = p and 255
+            var r = origR * k
             var g = ((p shr 8) and 255) * k
-            var b = (p and 255) * k
+            var b = origB * k
             r = nl + (r - nl) * sat
             g = nl + (g - nl) * sat
             b = nl + (b - nl) * sat
+            // bajar a la mitad el calor AGREGADO (que la madera no se ponga naranja ni los blancos crema);
+            // mueve r y b en sentidos opuestos, así conserva la luz y la saturación general
+            val cool = ((r - b) - (origR - origB)) * 0.25f
+            r -= cool
+            b += cool
             px[i] = (0xff shl 24) or
                 (r.toInt().coerceIn(0, 255) shl 16) or
                 (g.toInt().coerceIn(0, 255) shl 8) or
