@@ -158,7 +158,11 @@ class CartelActivity : Activity() {
     // ------------------------------------------------------------------ pantalla
 
     private fun armar() {
-        fotos = Cartel.registro(this)
+        // las que se mandaron a la papelera o se borraron no se listan; si se recuperan, vuelven solas
+        val todas = Cartel.registro(this)
+        val estado = Cartel.estado(this, todas)
+        fotos = if (estado == null) todas else todas.filter { it.id in estado.first }
+        val enPapelera = if (estado == null) 0 else todas.count { it.id in estado.second }
         val y = scroll?.scrollY ?: 0
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(16), dp(16), dp(32)) }
 
@@ -225,7 +229,9 @@ class CartelActivity : Activity() {
         }
 
         titulo(box, "Últimas fotos")
-        if (fotos.isEmpty()) texto(box, "Todavía no hay ninguna.")
+        if (enPapelera > 0) texto(box, (if (enPapelera == 1) "1 foto está en la papelera y no se muestra."
+            else "$enPapelera fotos están en la papelera y no se muestran.") + " Si la recuperás, vuelve a aparecer acá.", 13f, ambar)
+        if (fotos.isEmpty()) texto(box, if (todas.isEmpty()) "Todavía no hay ninguna." else "No queda ninguna para mostrar.")
         else {
             texto(box, "Tocá una para verla con las zonas marcadas.", 13f)
             val hora = SimpleDateFormat("dd/MM HH:mm", Locale.US)

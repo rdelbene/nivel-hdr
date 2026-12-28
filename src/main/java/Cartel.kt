@@ -1,5 +1,6 @@
 package com.rdelbene.nivelhdr
 
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -8,11 +9,13 @@ import android.graphics.ImageDecoder
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.VibratorManager
+import android.provider.MediaStore
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -161,6 +164,26 @@ object Cartel {
                 o.getDouble("o").toFloat(), o.getDouble("s").toFloat(), o.getDouble("d").toFloat(), if (o.has("e")) o.getString("e") else null)
         }
     } catch (_: Exception) { emptyList() }
+
+    /**
+     * Estado de las fotos del registro según la galería: las que están y cuáles están en la papelera. Las que no
+     * aparecen en ninguno se borraron. Null si no se pudo consultar.
+     */
+    fun estado(ctx: Context, fotos: List<Registro>): Pair<Set<Long>, Set<Long>>? {
+        if (fotos.isEmpty()) return emptySet<Long>() to emptySet()
+        return try {
+            val args = Bundle().apply {
+                putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.MediaColumns._ID} IN (${fotos.joinToString(",") { it.id.toString() }})")
+                putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
+            }
+            val estan = HashSet<Long>(); val papelera = HashSet<Long>()
+            ctx.contentResolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.IS_TRASHED), args, null)?.use { q ->
+                while (q.moveToNext()) (if (q.getInt(1) != 0) papelera else estan).add(q.getLong(0))
+                estan to papelera
+            }
+        } catch (_: Exception) { null }
+    }
 
     private fun anotar(ctx: Context, r: Registro) {
         val a = JSONArray()
