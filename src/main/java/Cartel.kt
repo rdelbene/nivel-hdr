@@ -32,20 +32,18 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Cartel: después de cada foto muestra encima de la cámara si salió bien, quemada, movida o muy oscura.
+ * Cartel: después de cada foto muestra encima de la cámara si salió bien, quemada o movida.
  * Usa una copia en memoria de la foto: no escribe nada y, si algo falla, el ajuste del Ultra HDR sigue igual.
  */
 object Cartel {
     enum class Tipo(val color: Int, val texto: Int, val clave: String) {
         BIEN(Color.rgb(30, 125, 60), Color.WHITE, "avBien"),
         QUEMADA(Color.rgb(190, 40, 35), Color.WHITE, "avQuemada"),
-        MOVIDA(Color.rgb(240, 190, 40), Color.BLACK, "avMovida"),
-        OSCURA(Color.rgb(35, 70, 150), Color.WHITE, "avOscura")
+        MOVIDA(Color.rgb(240, 190, 40), Color.BLACK, "avMovida")
     }
 
     /** Desde qué porcentaje de la foto se avisa. */
     val PASOS_QUEMADA = listOf(0.5f, 1f, 1.5f, 2f, 3f, 4f, 5f, 7f, 10f, 15f)
-    val PASOS_OSCURA = listOf(10f, 15f, 20f, 25f, 30f, 40f, 50f, 60f)
     /** Nitidez mínima para "movida": solo si es mucho, si se nota, apenas. */
     val LIMITE_MOVIDA = listOf(0.26f, 0.30f, 0.35f)
 
@@ -70,7 +68,6 @@ object Cartel {
     /** Límite de quemada. Si no se eligió, sale de la opción de la versión anterior (Poca, Normal, Mucha). */
     fun limQuemada(ctx: Context) = p(ctx).getFloat("limQuemada",
         listOf(5f, 2f, 1f)[p(ctx).getInt("quemada", 1).coerceIn(0, 2)])
-    fun limOscura(ctx: Context) = p(ctx).getFloat("limOscura", 30f)
     fun setNum(ctx: Context, clave: String, v: Float) = p(ctx).edit().putFloat(clave, v).apply()
 
     /** 0 = solo si está muy movida, 1 = cuando se nota, 2 = apenas. */
@@ -86,7 +83,7 @@ object Cartel {
     fun exportar(ctx: Context) = JSONObject().apply {
         put("on", isOn(ctx)); put("vibrar", vibra(ctx)); put("abrir", abreFoto(ctx))
         for (t in Tipo.values()) put(t.clave, avisa(ctx, t))
-        put("limQuemada", limQuemada(ctx).toDouble()); put("limOscura", limOscura(ctx).toDouble())
+        put("limQuemada", limQuemada(ctx).toDouble())
         put("segBien", segBien(ctx).toDouble()); put("segAviso", segAviso(ctx).toDouble())
         put("movida", movida(ctx)); put("lugar", lugar(ctx))
     }
@@ -94,7 +91,7 @@ object Cartel {
     fun importar(ctx: Context, o: JSONObject) {
         val e = p(ctx).edit()
         for (k in listOf("on", "vibrar", "abrir") + Tipo.values().map { it.clave }) if (o.has(k)) e.putBoolean(k, o.getBoolean(k))
-        for (k in listOf("limQuemada", "limOscura", "segBien", "segAviso")) if (o.has(k)) e.putFloat(k, o.getDouble(k).toFloat())
+        for (k in listOf("limQuemada", "segBien", "segAviso")) if (o.has(k)) e.putFloat(k, o.getDouble(k).toFloat())
         for (k in listOf("movida", "lugar")) if (o.has(k)) e.putInt(k, o.getInt(k))
         e.apply()
     }
@@ -103,15 +100,13 @@ object Cartel {
 
     /** Qué le pasa a una foto, sin mirar qué avisos están prendidos. */
     fun quemada(ctx: Context, pct: Float) = pct >= limQuemada(ctx)
-    fun oscura(ctx: Context, pct: Float) = pct >= limOscura(ctx)
     fun movida(ctx: Context, nitidez: Float, opcion: Int = movida(ctx)) = nitidez >= 0 && nitidez < LIMITE_MOVIDA[opcion]
 
     /** El aviso para una foto: el tipo manda el color; si hay más de un problema, el texto los junta. */
-    fun veredicto(ctx: Context, quemado: Float, negro: Float, nitidez: Float): Pair<Tipo, String> {
+    fun veredicto(ctx: Context, quemado: Float, nitidez: Float): Pair<Tipo, String> {
         val hay = mutableListOf<Pair<Tipo, String>>()
         if (avisa(ctx, Tipo.MOVIDA) && movida(ctx, nitidez)) hay += Tipo.MOVIDA to "Movida"
         if (avisa(ctx, Tipo.QUEMADA) && quemada(ctx, quemado)) hay += Tipo.QUEMADA to "Quemada " + pct(quemado)
-        if (avisa(ctx, Tipo.OSCURA) && oscura(ctx, negro)) hay += Tipo.OSCURA to "Muy oscura"
         if (hay.isEmpty()) return Tipo.BIEN to "Bien"
         return hay[0].first to hay.joinToString(" · ") { it.second }
     }
@@ -177,7 +172,7 @@ object Cartel {
         val m = medir(bmp, recorte(ByteArrayInputStream(bytes)))
         bmp.recycle()
         medidas[id] = bytes.size
-        val (tipo, texto) = veredicto(ctx, m.quemado, m.negro, m.nitidez)
+        val (tipo, texto) = veredicto(ctx, m.quemado, m.nitidez)
         main.post {
             val seg = (System.currentTimeMillis() - guardada).coerceAtLeast(0) / 1000.0
             val se = avisa(ctx, tipo)
@@ -272,14 +267,13 @@ object Cartel {
 
     // ------------------------------------------------------------------ mostrar
 
-    /** Un toque si está quemada, dos si está movida, uno largo si está muy oscura. Nunca si está bien. */
+    /** Un toque si está quemada, dos si está movida. Nunca si está bien. */
     fun vibrar(ctx: Context, tipo: Tipo) {
         if (!vibra(ctx)) return
         val ef = when (tipo) {
             Tipo.BIEN -> return
             Tipo.QUEMADA -> VibrationEffect.createOneShot(70, VibrationEffect.DEFAULT_AMPLITUDE)
             Tipo.MOVIDA -> VibrationEffect.createWaveform(longArrayOf(0, 70, 130, 70), -1)
-            Tipo.OSCURA -> VibrationEffect.createOneShot(300, VibrationEffect.DEFAULT_AMPLITUDE)
         }
         try {
             // como notificación: Android ignora las vibraciones comunes de una app que no está en pantalla

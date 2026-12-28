@@ -197,11 +197,6 @@ class CartelActivity : Activity() {
             ), Cartel.movida(this)) { Cartel.setOpcion(this, "movida", it); t?.text = cuenta(it) }
             t = texto(d, cuenta(Cartel.movida(this)), 13f, verde)
         }
-        aviso(box, Cartel.Tipo.OSCURA, "Muy oscura", "Partes que quedaron en negro total. De noche es normal: un cielo negro también cuenta.") { d ->
-            porcentaje(d, Cartel.PASOS_OSCURA, Cartel.limOscura(this), "limOscura", "negro", Color.rgb(110, 110, 110), Color.BLACK, {
-                when { it <= 15f -> "un rincón en sombra"; it <= 30f -> "un cielo de noche chico"; else -> "casi media foto o más" }
-            }) { it.negro }
-        }
         aviso(box, Cartel.Tipo.BIEN, "Bien", "Cartel verde cuando no hay problemas. Si lo apagás, solo aparece cuando algo salió mal.") { }
 
         titulo(box, "Cuánto tiempo se ve")
@@ -219,12 +214,12 @@ class CartelActivity : Activity() {
         titulo(box, "Vibración y toque")
         val tv = tarjeta(box)
         llave(tv, "Vibrar si salió mal", Cartel.vibra(this)) { Cartel.setSi(this, "vibrar", it) }
-        texto(tv, "Un toque: quemada. Dos toques: movida. Uno largo: muy oscura.", 13f)
+        texto(tv, "Un toque: quemada. Dos toques: movida.", 13f)
         llave(tv, "Al tocar el cartel, ver la foto", Cartel.abreFoto(this)) { Cartel.setSi(this, "abrir", it) }
         texto(tv, "La abre en grande con las zonas quemadas marcadas, el histograma y el botón para descartarla. Apagado: tocarlo solo lo cierra.", 13f)
 
         boton(box, "Probar todos los carteles") {
-            probar(listOf(Cartel.Tipo.BIEN to "Bien", Cartel.Tipo.QUEMADA to "Quemada 4 %", Cartel.Tipo.MOVIDA to "Movida", Cartel.Tipo.OSCURA to "Muy oscura")
+            probar(listOf(Cartel.Tipo.BIEN to "Bien", Cartel.Tipo.QUEMADA to "Quemada 4 %", Cartel.Tipo.MOVIDA to "Movida")
                 .filter { Cartel.avisa(this, it.first) }, true)
         }
 

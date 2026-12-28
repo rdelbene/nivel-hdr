@@ -116,7 +116,7 @@ class VerFotoActivity : Activity() {
                 }
                 val capa = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
                 val linea = toma(u)
-                val v = Cartel.veredicto(this, m.quemado, m.negro, m.nitidez).second
+                val v = Cartel.veredicto(this, m.quemado, m.nitidez).second
                 main.post {
                     if (mio != turno) return@post
                     foto.poner(bmp, capa); hist.valores = hi
