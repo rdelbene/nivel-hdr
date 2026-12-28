@@ -124,6 +124,6 @@ public final class Medida {
         }
         if (zonas.size() < 5) return -1f;
         Collections.sort(zonas);
-        return zonas.get(Math.round((zonas.size() - 1) * 0.85f));
+        return zonas.get(zonas.size() - 3); // con tres zonas nítidas alcanza: el resto puede ser fondo desenfocado
     }
 }
