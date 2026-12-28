@@ -9,6 +9,7 @@ import android.graphics.ImageDecoder
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.ExifInterface
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -23,7 +24,9 @@ import android.view.WindowManager
 import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -44,7 +47,7 @@ object Cartel {
     val PASOS_QUEMADA = listOf(0.5f, 1f, 1.5f, 2f, 3f, 4f, 5f, 7f, 10f, 15f)
     val PASOS_OSCURA = listOf(10f, 15f, 20f, 25f, 30f, 40f, 50f, 60f)
     /** Nitidez mínima para "movida": solo si es mucho, si se nota, apenas. */
-    val LIMITE_MOVIDA = listOf(0.285f, 0.30f, 0.33f)
+    val LIMITE_MOVIDA = listOf(0.28f, 0.30f, 0.32f)
 
     private val exec = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -171,7 +174,7 @@ object Cartel {
 
     private fun medirYMostrar(ctx: Context, id: Long, nombre: String, bytes: ByteArray, guardada: Long) {
         val bmp = decodificar(ImageDecoder.createSource(ByteBuffer.wrap(bytes)), 1024)
-        val m = medir(bmp)
+        val m = medir(bmp, recorte(ByteArrayInputStream(bytes)))
         bmp.recycle()
         medidas[id] = bytes.size
         val (tipo, texto) = veredicto(ctx, m.quemado, m.negro, m.nitidez)
@@ -195,11 +198,24 @@ object Cartel {
         if (s < 1f) d.setTargetSize(maxOf(1, (info.size.width * s).toInt()), maxOf(1, (info.size.height * s).toInt()))
     }
 
-    fun medir(bmp: Bitmap): Medida {
-        val px = IntArray(bmp.width * bmp.height)
-        bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
-        return Medida.de(px, bmp.width, bmp.height)
+    private fun pixeles(b: Bitmap) = IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }
+
+    /**
+     * Mide la foto ya achicada a 1024 px. Con mucho zoom digital la imagen es blanda aunque esté quieta: desde 3x de
+     * recorte, la nitidez se mide más chica, en proporción.
+     */
+    fun medir(bmp: Bitmap, recorte: Double): Medida {
+        val m = Medida.de(pixeles(bmp), bmp.width, bmp.height)
+        if (recorte <= 3.0) return m
+        val f = maxOf(3.0 / recorte, 0.35)
+        val ch = Bitmap.createScaledBitmap(bmp, (bmp.width * f).toInt().coerceAtLeast(1), (bmp.height * f).toInt().coerceAtLeast(1), true)
+        val n = Medida.nitidez(Medida.gris(pixeles(ch)), ch.width, ch.height)
+        if (ch !== bmp) ch.recycle()
+        return m.conNitidez(n)
     }
+
+    /** Recorte del zoom digital según los datos de la foto (1 = sin zoom o sin datos). */
+    fun recorte(s: InputStream): Double = try { HdrEngine.zoomOf(ExifInterface(s))?.crop ?: 1.0 } catch (_: Exception) { 1.0 }
 
     // ------------------------------------------------------------------ registro de las últimas fotos
 
@@ -208,6 +224,9 @@ object Cartel {
         val medida get() = texto != "No se pudo medir"
     }
 
+    /** Cambia cuando cambia la forma de medir la nitidez: los valores viejos no se pueden comparar. */
+    private const val ESCALA = 2
+
     private fun log(ctx: Context) = ctx.getSharedPreferences("cartel_log", Context.MODE_PRIVATE)
 
     fun registro(ctx: Context): List<Registro> = try {
@@ -215,7 +234,7 @@ object Cartel {
         (0 until a.length()).map { i ->
             val o = a.getJSONObject(i)
             Registro(o.getLong("id"), o.getString("n"), o.getLong("t"), o.getString("x"), o.getDouble("q").toFloat(),
-                o.getDouble("o").toFloat(), o.getDouble("s").toFloat(), o.getDouble("d").toFloat(), if (o.has("e")) o.getString("e") else null)
+                o.getDouble("o").toFloat(), if (o.optInt("m") == ESCALA) o.getDouble("s").toFloat() else -1f, o.getDouble("d").toFloat(), if (o.has("e")) o.getString("e") else null)
         }
     } catch (_: Exception) { emptyList() }
 
@@ -243,7 +262,7 @@ object Cartel {
         val a = JSONArray()
         for (x in (listOf(r) + registro(ctx).filter { it.id != r.id }).take(40)) a.put(JSONObject().apply {
             put("id", x.id); put("n", x.nombre); put("t", x.cuando); put("x", x.texto)
-            put("q", x.quemado.toDouble()); put("o", x.negro.toDouble()); put("s", x.nitidez.toDouble()); put("d", x.seg.toDouble())
+            put("q", x.quemado.toDouble()); put("o", x.negro.toDouble()); put("s", x.nitidez.toDouble()); put("d", x.seg.toDouble()); put("m", ESCALA)
             if (x.error != null) put("e", x.error)
         })
         log(ctx).edit().putString("fotos", a.toString()).apply()

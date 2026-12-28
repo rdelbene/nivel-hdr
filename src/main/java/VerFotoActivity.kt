@@ -105,7 +105,7 @@ class VerFotoActivity : Activity() {
                 val w = ch.width; val h = ch.height
                 val px = IntArray(w * h)
                 ch.getPixels(px, 0, w, 0, 0, w, h)
-                val m = Medida.de(px, w, h)
+                val m = Cartel.medir(ch, contentResolver.openInputStream(u)?.use { Cartel.recorte(it) } ?: 1.0)
                 val hi = IntArray(256)
                 for (g in Medida.gris(px)) hi[g.coerceIn(0, 255)]++
                 val z = Medida.zonas(px, w, h)
