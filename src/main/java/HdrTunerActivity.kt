@@ -749,7 +749,7 @@ class HdrTunerActivity : Activity() {
                 }
             })
         }
-        val json = org.json.JSONObject().put("app", "nivelhdr").put("version", 1).put("ajustes", o).toString(2)
+        val json = org.json.JSONObject().put("app", "nivelhdr").put("version", 1).put("ajustes", o).put("cartel", Cartel.exportar(this)).toString(2)
         try {
             val v = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, "NivelHDR-ajustes.json")
@@ -793,6 +793,7 @@ class HdrTunerActivity : Activity() {
                 n++
             }
             e.commit()
+            root.optJSONObject("cartel")?.let { Cartel.importar(this, it) }
             target = LEVELS[levelIndex(getSharedPreferences("cfg", Context.MODE_PRIVATE).getFloat("tuneBoost", 2.5f).toDouble())]
             setLevel(levelIndex(target), false)
             AutoHdrService.refresh(this)
@@ -826,7 +827,7 @@ class HdrTunerActivity : Activity() {
         val pm = android.widget.PopupMenu(this, anchor)
         pm.menu.add(0, 1, 0, "Ajustes")
         pm.menu.add(0, 5, 1, if (BatchService.running) "Ajustando la galería…" else "Ajustar toda la galería")
-        pm.menu.add(0, 6, 1, "Cartel al sacar fotos (prueba)")
+        pm.menu.add(0, 6, 1, "Cartel al sacar fotos")
         pm.menu.add(0, 3, 1, "Guardar ajustes")
         pm.menu.add(0, 4, 2, "Restaurar ajustes")
         pm.menu.add(0, 2, 3, "Volver todo atrás")

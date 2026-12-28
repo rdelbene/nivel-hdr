@@ -12,31 +12,51 @@ public final class Medida {
     /** Más alto = más nítida (lo normal es 0,30 o más); -1 = sin detalle para juzgar. */
     public final float nitidez;
 
-    private Medida(float q, float n) { quemado = q; nitidez = n; }
+    /** Porcentaje de la foto en negro total, contando solo manchas. */
+    public final float negro;
 
-    private static final int CELDA = 16, BLANCO = 250, TILES = 8;
+    private Medida(float q, float o, float n) { quemado = q; negro = o; nitidez = n; }
+
+    private static final int CELDA = 16, BLANCO = 250, NEGRO = 6, TILES = 8;
 
     public static Medida de(int[] px, int w, int h) {
-        return new Medida(quemado(px, w, h), nitidez(gris(px), w, h));
+        byte[] z = zonas(px, w, h);
+        return new Medida(pct(z, 1), pct(z, 2), nitidez(gris(px), w, h));
     }
 
-    public boolean esQuemada(float limitePct) { return quemado >= limitePct; }
-    public boolean esMovida(float limite) { return nitidez >= 0 && nitidez < limite; }
-
-    static float quemado(int[] px, int w, int h) {
-        long total = 0;
+    /**
+     * Marca cada píxel: 1 = blanco total, 2 = negro total, 0 = el resto. Solo cuentan las manchas: en cada celda de
+     * 16 px, si al menos la mitad está perdida. Lo usan el porcentaje y las rayas que se dibujan sobre la foto.
+     */
+    public static byte[] zonas(int[] px, int w, int h) {
+        byte[] z = new byte[w * h];
         for (int cy = 0; cy < h; cy += CELDA) for (int cx = 0; cx < w; cx += CELDA) {
-            int x1 = Math.min(w, cx + CELDA), y1 = Math.min(h, cy + CELDA), n = 0;
+            int x1 = Math.min(w, cx + CELDA), y1 = Math.min(h, cy + CELDA), b = 0, n = 0;
             for (int y = cy; y < y1; y++) for (int x = cx; x < x1; x++) {
-                int c = px[y * w + x];
-                if ((c >> 16 & 255) >= BLANCO && (c >> 8 & 255) >= BLANCO && (c & 255) >= BLANCO) n++;
+                int t = tipo(px[y * w + x]);
+                if (t == 1) b++; else if (t == 2) n++;
             }
-            if (n * 2 >= (x1 - cx) * (y1 - cy)) total += n;
+            int mitad = (x1 - cx) * (y1 - cy);
+            byte marca = b * 2 >= mitad ? (byte) 1 : n * 2 >= mitad ? (byte) 2 : 0;
+            if (marca == 0) continue;
+            for (int y = cy; y < y1; y++) for (int x = cx; x < x1; x++)
+                if (tipo(px[y * w + x]) == marca) z[y * w + x] = marca;
         }
-        return 100f * total / Math.max(1, w * h);
+        return z;
     }
 
-    static int[] gris(int[] px) {
+    private static int tipo(int c) {
+        int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+        return r >= BLANCO && g >= BLANCO && b >= BLANCO ? 1 : r <= NEGRO && g <= NEGRO && b <= NEGRO ? 2 : 0;
+    }
+
+    private static float pct(byte[] z, int cual) {
+        long n = 0;
+        for (byte b : z) if (b == cual) n++;
+        return 100f * n / Math.max(1, z.length);
+    }
+
+    public static int[] gris(int[] px) {
         int[] g = new int[px.length];
         for (int i = 0; i < px.length; i++) {
             int c = px[i];

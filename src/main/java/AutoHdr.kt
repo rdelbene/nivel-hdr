@@ -97,7 +97,7 @@ object AutoHdr {
                         waitStable(f)
                         // cartel (prueba): solo fotos recién sacadas, y nunca frena el ajuste
                         if (Cartel.isOn(ctx) && System.currentTimeMillis() - f.lastModified() < 60_000)
-                            try { Cartel.fotoNueva(ctx.applicationContext, f.name, f.readBytes(), f.lastModified()) } catch (_: Throwable) {}
+                            try { Cartel.fotoNueva(ctx.applicationContext, id, f.name, f.readBytes(), f.lastModified()) } catch (_: Throwable) {}
                         val (res, p) = processOne(ctx, id, f, rel)
                         if (res == ONE_CHANGED) changed++
                         paths += p

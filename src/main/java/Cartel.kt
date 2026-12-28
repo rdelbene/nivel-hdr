@@ -1,6 +1,8 @@
 package com.rdelbene.nivelhdr
 
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.graphics.PixelFormat
@@ -8,29 +10,36 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.VibratorManager
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.TextView
+import org.json.JSONArray
+import org.json.JSONObject
 import java.nio.ByteBuffer
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
- * Cartel (prueba): después de cada foto muestra encima de la cámara si salió bien, quemada o movida.
+ * Cartel: después de cada foto muestra encima de la cámara si salió bien, quemada, movida o muy oscura.
  * Usa una copia en memoria de la foto: no escribe nada y, si algo falla, el ajuste del Ultra HDR sigue igual.
  */
 object Cartel {
-    enum class Tipo(val color: Int) {
-        BIEN(Color.rgb(30, 125, 60)), QUEMADA(Color.rgb(190, 40, 35)), MOVIDA(Color.rgb(240, 190, 40))
+    enum class Tipo(val color: Int, val texto: Int, val clave: String) {
+        BIEN(Color.rgb(30, 125, 60), Color.WHITE, "avBien"),
+        QUEMADA(Color.rgb(190, 40, 35), Color.WHITE, "avQuemada"),
+        MOVIDA(Color.rgb(240, 190, 40), Color.BLACK, "avMovida"),
+        OSCURA(Color.rgb(35, 70, 150), Color.WHITE, "avOscura")
     }
 
-    /** Sensibilidad: nombre y límite. */
-    val QUEMADA = listOf("Poca (desde 5 %)" to 5f, "Normal (desde 2 %)" to 2f, "Mucha (desde 1 %)" to 1f)
-    val MOVIDA = listOf("Poca" to 0.285f, "Normal" to 0.30f, "Mucha" to 0.33f)
+    /** Desde qué porcentaje de la foto se avisa. */
+    val PASOS_QUEMADA = listOf(0.5f, 1f, 1.5f, 2f, 3f, 4f, 5f, 7f, 10f, 15f)
+    val PASOS_OSCURA = listOf(10f, 15f, 20f, 25f, 30f, 40f, 50f, 60f)
+    /** Nitidez mínima para "movida": solo si es mucho, si se nota, apenas. */
+    val LIMITE_MOVIDA = listOf(0.285f, 0.30f, 0.33f)
 
     private val exec = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -38,63 +47,153 @@ object Cartel {
     private var gestor: WindowManager? = null
     private val sacar = Runnable { quitar() }
 
-    // preferencias aparte de "cfg": no se mezclan con los ajustes de la app
+    // ------------------------------------------------------------------ ajustes (aparte de "cfg")
+
     private fun p(ctx: Context) = ctx.getSharedPreferences("cartel", Context.MODE_PRIVATE)
     fun isOn(ctx: Context) = p(ctx).getBoolean("on", false)
-    fun setOn(ctx: Context, on: Boolean) { p(ctx).edit().putBoolean("on", on).apply(); if (!on) main.post(sacar) }
+    fun setOn(ctx: Context, on: Boolean) { setSi(ctx, "on", on); if (!on) main.post(sacar) }
     fun canShow(ctx: Context) = Settings.canDrawOverlays(ctx)
-    fun nivel(ctx: Context, clave: String) = p(ctx).getInt(clave, 1).coerceIn(0, 2)
-    fun setNivel(ctx: Context, clave: String, v: Int) = p(ctx).edit().putInt(clave, v).apply()
-    fun registro(ctx: Context): String = p(ctx).getString("registro", "") ?: ""
-    fun borrarRegistro(ctx: Context) = p(ctx).edit().remove("registro").apply()
+
+    fun avisa(ctx: Context, t: Tipo) = p(ctx).getBoolean(t.clave, true)
+    fun vibra(ctx: Context) = p(ctx).getBoolean("vibrar", true)
+    fun abreFoto(ctx: Context) = p(ctx).getBoolean("abrir", true)
+    fun setSi(ctx: Context, clave: String, v: Boolean) = p(ctx).edit().putBoolean(clave, v).apply()
+
+    /** Límite de quemada. Si no se eligió, sale de la opción de la versión anterior (Poca, Normal, Mucha). */
+    fun limQuemada(ctx: Context) = p(ctx).getFloat("limQuemada",
+        listOf(5f, 2f, 1f)[p(ctx).getInt("quemada", 1).coerceIn(0, 2)])
+    fun limOscura(ctx: Context) = p(ctx).getFloat("limOscura", 30f)
+    fun setNum(ctx: Context, clave: String, v: Float) = p(ctx).edit().putFloat(clave, v).apply()
+
+    /** 0 = solo si está muy movida, 1 = cuando se nota, 2 = apenas. */
+    fun movida(ctx: Context) = p(ctx).getInt("movida", 1).coerceIn(0, 2)
+    /** 0 = arriba, 1 = al medio, 2 = abajo. */
+    fun lugar(ctx: Context) = p(ctx).getInt("lugar", 0).coerceIn(0, 2)
+    fun setOpcion(ctx: Context, clave: String, v: Int) = p(ctx).edit().putInt(clave, v).apply()
+
+    fun segBien(ctx: Context) = p(ctx).getFloat("segBien", 2.5f).coerceIn(1f, 10f)
+    fun segAviso(ctx: Context) = p(ctx).getFloat("segAviso", 5f).coerceIn(1f, 10f)
+    fun segundos(ctx: Context, t: Tipo) = if (t == Tipo.BIEN) segBien(ctx) else segAviso(ctx)
+
+    fun exportar(ctx: Context) = JSONObject().apply {
+        put("on", isOn(ctx)); put("vibrar", vibra(ctx)); put("abrir", abreFoto(ctx))
+        for (t in Tipo.values()) put(t.clave, avisa(ctx, t))
+        put("limQuemada", limQuemada(ctx).toDouble()); put("limOscura", limOscura(ctx).toDouble())
+        put("segBien", segBien(ctx).toDouble()); put("segAviso", segAviso(ctx).toDouble())
+        put("movida", movida(ctx)); put("lugar", lugar(ctx))
+    }
+
+    fun importar(ctx: Context, o: JSONObject) {
+        val e = p(ctx).edit()
+        for (k in listOf("on", "vibrar", "abrir") + Tipo.values().map { it.clave }) if (o.has(k)) e.putBoolean(k, o.getBoolean(k))
+        for (k in listOf("limQuemada", "limOscura", "segBien", "segAviso")) if (o.has(k)) e.putFloat(k, o.getDouble(k).toFloat())
+        for (k in listOf("movida", "lugar")) if (o.has(k)) e.putInt(k, o.getInt(k))
+        e.apply()
+    }
+
+    // ------------------------------------------------------------------ foto nueva
+
+    /** Qué le pasa a una foto, sin mirar qué avisos están prendidos. */
+    fun quemada(ctx: Context, pct: Float) = pct >= limQuemada(ctx)
+    fun oscura(ctx: Context, pct: Float) = pct >= limOscura(ctx)
+    fun movida(ctx: Context, nitidez: Float, opcion: Int = movida(ctx)) = nitidez >= 0 && nitidez < LIMITE_MOVIDA[opcion]
+
+    /** El aviso para una foto: el tipo manda el color; si hay más de un problema, el texto los junta. */
+    fun veredicto(ctx: Context, quemado: Float, negro: Float, nitidez: Float): Pair<Tipo, String> {
+        val hay = mutableListOf<Pair<Tipo, String>>()
+        if (avisa(ctx, Tipo.MOVIDA) && movida(ctx, nitidez)) hay += Tipo.MOVIDA to "Movida"
+        if (avisa(ctx, Tipo.QUEMADA) && quemada(ctx, quemado)) hay += Tipo.QUEMADA to "Quemada " + pct(quemado)
+        if (avisa(ctx, Tipo.OSCURA) && oscura(ctx, negro)) hay += Tipo.OSCURA to "Muy oscura"
+        if (hay.isEmpty()) return Tipo.BIEN to "Bien"
+        return hay[0].first to hay.joinToString(" · ") { it.second }
+    }
+
+    fun pct(v: Float) = if (v < 10f && v % 1f != 0f) "%.1f %%".format(v) else "%.0f %%".format(v)
 
     /** La llama el automático con los bytes de la foto recién guardada. Vuelve enseguida: mide en otro hilo. */
-    fun fotoNueva(ctx: Context, nombre: String, bytes: ByteArray, guardada: Long) {
+    fun fotoNueva(ctx: Context, id: Long, nombre: String, bytes: ByteArray, guardada: Long) {
         exec.execute {
             try {
-                val m = medir(bytes)
-                val quemada = m.esQuemada(QUEMADA[nivel(ctx, "quemada")].second)
-                val movida = m.esMovida(MOVIDA[nivel(ctx, "movida")].second)
-                val pct = "%.0f %%".format(m.quemado)
-                val (tipo, texto) = when {
-                    movida && quemada -> Tipo.MOVIDA to "Movida · quemada $pct"
-                    movida -> Tipo.MOVIDA to "Movida"
-                    quemada -> Tipo.QUEMADA to "Quemada $pct"
-                    else -> Tipo.BIEN to "Bien"
+                val bmp = decodificar(ImageDecoder.createSource(ByteBuffer.wrap(bytes)), 1024)
+                val m = medir(bmp)
+                bmp.recycle()
+                val (tipo, texto) = veredicto(ctx, m.quemado, m.negro, m.nitidez)
+                main.post {
+                    val seg = (System.currentTimeMillis() - guardada).coerceAtLeast(0) / 1000.0
+                    val se = avisa(ctx, tipo)
+                    val error = if (se) mostrar(ctx, tipo, texto, id) else null
+                    if (se) vibrar(ctx, tipo)
+                    anotar(ctx, Registro(id, nombre, System.currentTimeMillis(), texto + (if (se) "" else " (sin cartel)"),
+                        m.quemado, m.negro, m.nitidez, seg.toFloat(), error))
                 }
-                val seg = (System.currentTimeMillis() - guardada).coerceAtLeast(0) / 1000.0
-                val nit = if (m.nitidez < 0) "sin detalle" else "%.2f".format(m.nitidez)
-                val detalle = "quemado %.1f %% · nitidez %s · a los %.1f s".format(m.quemado, nit, seg)
-                main.post { anotar(ctx, nombre, texto, detalle, mostrar(ctx, tipo, texto)) }
             } catch (e: Throwable) {
-                anotar(ctx, nombre, "no se pudo medir", e.javaClass.simpleName, null)
+                main.post { anotar(ctx, Registro(id, nombre, System.currentTimeMillis(), "No se pudo medir", 0f, 0f, -1f, 0f, e.javaClass.simpleName)) }
             }
         }
     }
 
-    private fun medir(bytes: ByteArray): Medida {
-        val bmp = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { d, info, _ ->
-            d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            val s = 1024f / maxOf(info.size.width, info.size.height)
-            if (s < 1f) d.setTargetSize(maxOf(1, (info.size.width * s).toInt()), maxOf(1, (info.size.height * s).toInt()))
+    fun decodificar(src: ImageDecoder.Source, lado: Int): Bitmap = ImageDecoder.decodeBitmap(src) { d, info, _ ->
+        d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        val s = lado.toFloat() / maxOf(info.size.width, info.size.height)
+        if (s < 1f) d.setTargetSize(maxOf(1, (info.size.width * s).toInt()), maxOf(1, (info.size.height * s).toInt()))
+    }
+
+    fun medir(bmp: Bitmap): Medida {
+        val px = IntArray(bmp.width * bmp.height)
+        bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+        return Medida.de(px, bmp.width, bmp.height)
+    }
+
+    // ------------------------------------------------------------------ registro de las últimas fotos
+
+    class Registro(val id: Long, val nombre: String, val cuando: Long, val texto: String,
+                   val quemado: Float, val negro: Float, val nitidez: Float, val seg: Float, val error: String?) {
+        val medida get() = texto != "No se pudo medir"
+    }
+
+    private fun log(ctx: Context) = ctx.getSharedPreferences("cartel_log", Context.MODE_PRIVATE)
+
+    fun registro(ctx: Context): List<Registro> = try {
+        val a = JSONArray(log(ctx).getString("fotos", "[]"))
+        (0 until a.length()).map { i ->
+            val o = a.getJSONObject(i)
+            Registro(o.getLong("id"), o.getString("n"), o.getLong("t"), o.getString("x"), o.getDouble("q").toFloat(),
+                o.getDouble("o").toFloat(), o.getDouble("s").toFloat(), o.getDouble("d").toFloat(), if (o.has("e")) o.getString("e") else null)
         }
-        val w = bmp.width; val h = bmp.height
-        val px = IntArray(w * h)
-        bmp.getPixels(px, 0, w, 0, 0, w, h)
-        bmp.recycle()
-        return Medida.de(px, w, h)
+    } catch (_: Exception) { emptyList() }
+
+    private fun anotar(ctx: Context, r: Registro) {
+        val a = JSONArray()
+        for (x in (listOf(r) + registro(ctx)).take(40)) a.put(JSONObject().apply {
+            put("id", x.id); put("n", x.nombre); put("t", x.cuando); put("x", x.texto)
+            put("q", x.quemado.toDouble()); put("o", x.negro.toDouble()); put("s", x.nitidez.toDouble()); put("d", x.seg.toDouble())
+            if (x.error != null) put("e", x.error)
+        })
+        log(ctx).edit().putString("fotos", a.toString()).apply()
     }
 
-    @Synchronized
-    private fun anotar(ctx: Context, nombre: String, texto: String, detalle: String, error: String?) {
-        val hora = SimpleDateFormat("dd/MM HH:mm:ss", Locale.US).format(Date())
-        val linea = "$hora  $texto\n$nombre\n$detalle" + (if (error != null) "\nNo se pudo mostrar: $error" else "")
-        val lista = (listOf(linea) + registro(ctx).split("\n\n").filter { it.isNotBlank() }).take(40)
-        p(ctx).edit().putString("registro", lista.joinToString("\n\n")).apply()
+    fun borrarRegistro(ctx: Context) = log(ctx).edit().clear().apply()
+
+    // ------------------------------------------------------------------ mostrar
+
+    /** Un toque si está quemada, dos si está movida, uno largo si está muy oscura. Nunca si está bien. */
+    fun vibrar(ctx: Context, tipo: Tipo) {
+        if (!vibra(ctx)) return
+        val ef = when (tipo) {
+            Tipo.BIEN -> return
+            Tipo.QUEMADA -> VibrationEffect.createOneShot(70, VibrationEffect.DEFAULT_AMPLITUDE)
+            Tipo.MOVIDA -> VibrationEffect.createWaveform(longArrayOf(0, 70, 130, 70), -1)
+            Tipo.OSCURA -> VibrationEffect.createOneShot(300, VibrationEffect.DEFAULT_AMPLITUDE)
+        }
+        try {
+            // como notificación: Android ignora las vibraciones comunes de una app que no está en pantalla
+            ctx.getSystemService(VibratorManager::class.java).defaultVibrator
+                .vibrate(ef, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_NOTIFICATION))
+        } catch (_: Exception) {}
     }
 
-    /** Muestra el cartel (en el hilo principal). Devuelve el error, o null si Android lo aceptó. */
-    fun mostrar(ctx: Context, tipo: Tipo, texto: String): String? {
+    /** Muestra el cartel (en el hilo principal). [id]: foto que se abre al tocarlo. Devuelve el error, o null. */
+    fun mostrar(ctx: Context, tipo: Tipo, texto: String, id: Long? = null): String? {
         if (!canShow(ctx)) return "falta el permiso \"Mostrar sobre otras apps\""
         main.removeCallbacks(sacar)
         quitar()
@@ -105,21 +204,35 @@ object Cartel {
                 text = texto
                 textSize = 18f
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(if (tipo == Tipo.MOVIDA) Color.BLACK else Color.WHITE)
+                setTextColor(tipo.texto)
                 setPadding((22 * d).toInt(), (11 * d).toInt(), (22 * d).toInt(), (11 * d).toInt())
                 background = GradientDrawable().apply { cornerRadius = 28 * d; setColor(tipo.color) }
-                setOnClickListener { main.removeCallbacks(sacar); quitar() }
+                setOnClickListener {
+                    if (id != null && abreFoto(app)) try {
+                        app.startActivity(Intent(app, VerFotoActivity::class.java).putExtra("id", id)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (_: Exception) {}
+                    main.removeCallbacks(sacar)
+                    main.postDelayed(sacar, 300) // Android deja abrir la foto porque el cartel está a la vista
+                }
             }
             val lp = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 PixelFormat.TRANSLUCENT
-            ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = (130 * d).toInt(); title = "Cartel Nivel HDR" }
+            ).apply {
+                title = "Cartel Nivel HDR"
+                when (lugar(app)) {
+                    0 -> { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = (130 * d).toInt() }
+                    1 -> gravity = Gravity.CENTER
+                    else -> { gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; y = (250 * d).toInt() } // arriba del disparador
+                }
+            }
             val wm = app.getSystemService(WindowManager::class.java)
             wm.addView(v, lp)
             actual = v; gestor = wm
-            main.postDelayed(sacar, if (tipo == Tipo.BIEN) 2500L else 5000L)
+            main.postDelayed(sacar, (segundos(app, tipo) * 1000).toLong())
             null
         } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
     }
