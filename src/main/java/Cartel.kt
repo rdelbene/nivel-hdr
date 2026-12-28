@@ -23,8 +23,10 @@ import android.view.WindowManager
 import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Cartel: después de cada foto muestra encima de la cámara si salió bien, quemada, movida o muy oscura.
@@ -113,25 +115,77 @@ object Cartel {
 
     fun pct(v: Float) = if (v < 10f && v % 1f != 0f) "%.1f %%".format(v) else "%.0f %%".format(v)
 
-    /** La llama el automático con los bytes de la foto recién guardada. Vuelve enseguida: mide en otro hilo. */
+    /** Fotos ya medidas en este proceso: id -> tamaño del archivo que se midió. */
+    private val medidas = HashMap<Long, Int>() // solo se toca en el hilo de [exec]
+    private val enCola = AtomicBoolean(false)
+
+    /**
+     * Camino rápido: la llama el servicio con cada aviso de la galería, sin esperar al ajuste del Ultra HDR.
+     * Mide la foto apenas la cámara la termina de guardar.
+     */
+    fun revisar(ctx: Context) {
+        if (!isOn(ctx) || !enCola.compareAndSet(false, true)) return
+        exec.execute {
+            enCola.set(false)
+            try {
+                val yaVistas = registro(ctx).map { it.id }.toSet()
+                val nuevas = mutableListOf<Triple<Long, String, Long>>()
+                ctx.contentResolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DATA, MediaStore.Images.Media.DATE_ADDED,
+                        MediaStore.Images.Media.OWNER_PACKAGE_NAME, MediaStore.Images.Media.IS_PENDING),
+                    "${MediaStore.Images.Media.DATE_ADDED} >= ? AND ${MediaStore.Images.Media.MIME_TYPE} = ? AND ${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?",
+                    arrayOf((System.currentTimeMillis() / 1000 - 30).toString(), "image/jpeg", "DCIM/%"), "${MediaStore.Images.Media._ID} ASC")?.use { q ->
+                    while (q.moveToNext()) {
+                        val id = q.getLong(0)
+                        if (q.getInt(4) != 0 || q.getString(3) == ctx.packageName || id in medidas || id in yaVistas) continue
+                        nuevas += Triple(id, q.getString(1) ?: continue, q.getLong(2))
+                    }
+                }
+                for ((id, ruta, _) in nuevas) {
+                    // si la cámara todavía está escribiendo, no se puede abrir: se reintenta enseguida
+                    for (k in 0 until 12) {
+                        val f = File(ruta)
+                        val ok = try { medirYMostrar(ctx, id, f.name, f.readBytes(), f.lastModified()); true } catch (_: Throwable) { false }
+                        if (ok) break
+                        Thread.sleep(120)
+                    }
+                    // si no se pudo, queda el camino de abajo, que corre con el ajuste
+                }
+            } catch (_: Throwable) {}
+        }
+    }
+
+    /**
+     * Respaldo: la llama el automático justo antes de ajustar. Si la foto ya se midió y el archivo es el mismo, no hace
+     * nada; si la cámara lo reemplazó por una versión más procesada, mide de nuevo.
+     */
     fun fotoNueva(ctx: Context, id: Long, nombre: String, bytes: ByteArray, guardada: Long) {
         exec.execute {
-            try {
-                val bmp = decodificar(ImageDecoder.createSource(ByteBuffer.wrap(bytes)), 1024)
-                val m = medir(bmp)
-                bmp.recycle()
-                val (tipo, texto) = veredicto(ctx, m.quemado, m.negro, m.nitidez)
-                main.post {
-                    val seg = (System.currentTimeMillis() - guardada).coerceAtLeast(0) / 1000.0
-                    val se = avisa(ctx, tipo)
-                    val error = if (se) mostrar(ctx, tipo, texto, id) else null
-                    if (se) vibrar(ctx, tipo)
-                    anotar(ctx, Registro(id, nombre, System.currentTimeMillis(), texto + (if (se) "" else " (sin cartel)"),
-                        m.quemado, m.negro, m.nitidez, seg.toFloat(), error))
-                }
-            } catch (e: Throwable) {
+            if (medidas[id] == bytes.size) return@execute
+            try { medirYMostrar(ctx, id, nombre, bytes, guardada) }
+            catch (e: Throwable) {
                 main.post { anotar(ctx, Registro(id, nombre, System.currentTimeMillis(), "No se pudo medir", 0f, 0f, -1f, 0f, e.javaClass.simpleName)) }
             }
+        }
+    }
+
+    private fun medirYMostrar(ctx: Context, id: Long, nombre: String, bytes: ByteArray, guardada: Long) {
+        val bmp = decodificar(ImageDecoder.createSource(ByteBuffer.wrap(bytes)), 1024)
+        val m = medir(bmp)
+        bmp.recycle()
+        medidas[id] = bytes.size
+        val (tipo, texto) = veredicto(ctx, m.quemado, m.negro, m.nitidez)
+        main.post {
+            val seg = (System.currentTimeMillis() - guardada).coerceAtLeast(0) / 1000.0
+            val se = avisa(ctx, tipo)
+            val nota = texto + (if (se) "" else " (sin cartel)")
+            val antes = registro(ctx).firstOrNull { it.id == id }
+            // segunda medida de la misma foto: solo se vuelve a mostrar si cambió el resultado
+            val repetido = antes != null && antes.texto == nota
+            val error = if (se && !repetido) mostrar(ctx, tipo, texto, id) else antes?.error
+            if (se && !repetido) vibrar(ctx, tipo)
+            anotar(ctx, Registro(id, nombre, antes?.cuando ?: System.currentTimeMillis(), nota,
+                m.quemado, m.negro, m.nitidez, antes?.seg ?: seg.toFloat(), error))
         }
     }
 
@@ -187,7 +241,7 @@ object Cartel {
 
     private fun anotar(ctx: Context, r: Registro) {
         val a = JSONArray()
-        for (x in (listOf(r) + registro(ctx)).take(40)) a.put(JSONObject().apply {
+        for (x in (listOf(r) + registro(ctx).filter { it.id != r.id }).take(40)) a.put(JSONObject().apply {
             put("id", x.id); put("n", x.nombre); put("t", x.cuando); put("x", x.texto)
             put("q", x.quemado.toDouble()); put("o", x.negro.toDouble()); put("s", x.nitidez.toDouble()); put("d", x.seg.toDouble())
             if (x.error != null) put("e", x.error)

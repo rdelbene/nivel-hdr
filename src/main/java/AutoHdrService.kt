@@ -86,6 +86,7 @@ class AutoHdrService : Service() {
         if (observer == null) {
             observer = object : ContentObserver(handler) {
                 override fun onChange(selfChange: Boolean, uri: Uri?) {
+                    Cartel.revisar(applicationContext) // el cartel no espera al ajuste
                     // se espera un momento: la cámara avisa varias veces mientras guarda
                     handler.removeCallbacks(run)
                     handler.postDelayed(run, 700)
