@@ -47,7 +47,7 @@ object Cartel {
     val PASOS_QUEMADA = listOf(0.5f, 1f, 1.5f, 2f, 3f, 4f, 5f, 7f, 10f, 15f)
     val PASOS_OSCURA = listOf(10f, 15f, 20f, 25f, 30f, 40f, 50f, 60f)
     /** Nitidez mínima para "movida": solo si es mucho, si se nota, apenas. */
-    val LIMITE_MOVIDA = listOf(0.285f, 0.305f, 0.32f)
+    val LIMITE_MOVIDA = listOf(0.26f, 0.30f, 0.35f)
 
     private val exec = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -225,7 +225,7 @@ object Cartel {
     }
 
     /** Cambia cuando cambia la forma de medir la nitidez: los valores viejos no se pueden comparar. */
-    private const val ESCALA = 3
+    private const val ESCALA = 4
 
     private fun log(ctx: Context) = ctx.getSharedPreferences("cartel_log", Context.MODE_PRIVATE)
 

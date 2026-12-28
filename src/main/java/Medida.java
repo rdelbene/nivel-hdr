@@ -1,8 +1,5 @@
 package com.rdelbene.nivelhdr;
 
-import java.util.ArrayList;
-import java.util.Collections;
-
 /**
  * Mide una foto ya achicada a 1024 px del lado largo. Sin nada de Android, así se puede probar en una computadora.
  */
@@ -20,7 +17,7 @@ public final class Medida {
     /** La misma medida con la nitidez calculada aparte (fotos con mucho zoom). */
     public Medida conNitidez(float n) { return new Medida(quemado, negro, n); }
 
-    private static final int CELDA = 16, BLANCO = 250, NEGRO = 6, TILES = 8;
+    private static final int CELDA = 16, BLANCO = 250, NEGRO = 6;
 
     public static Medida de(int[] px, int w, int h) {
         byte[] z = zonas(px, w, h);
@@ -83,47 +80,52 @@ public final class Medida {
         return o;
     }
 
-    private static final int[][] DIR = {{1, 0, 4}, {0, 1, 4}, {1, 1, 3}, {1, -1, 3}};
+    private static final int SENTIDOS = 6, MIN_BORDES = 60, CUANTOS = 20;
+
+    private static float en(float[] g, int w, float x, float y) {
+        int x0 = (int) x, y0 = (int) y, i = y0 * w + x0;
+        float a = x - x0, b = y - y0;
+        return (g[i] * (1 - a) + g[i + 1] * a) * (1 - b) + (g[i + w] * (1 - a) + g[i + w + 1] * a) * b;
+    }
 
     /**
-     * Una foto movida pierde los bordes en la dirección del movimiento. En cada zona (8x8) y en 4 direcciones se compara
-     * la energía del cambio entre píxeles vecinos con la del cambio a 4 píxeles: un borde angosto da alto y uno ancho,
-     * bajo. Las zonas con líneas en un solo sentido (persianas, rejas) no se miran: ahí no se puede distinguir un dibujo
-     * de rayas de un movimiento. Se usan las zonas más nítidas, así un fondo desenfocado no cuenta. -1 = sin detalle.
+     * Mira qué tan angosto es cada borde, separados en 6 sentidos. Al moverse, la foto ensancha TODOS los bordes que
+     * cruzan el movimiento: si en algún sentido no queda ni un puñado de bordes finos, está movida. Un fondo desenfocado
+     * no molesta, porque alcanza con que el objeto enfocado tenga bordes finos.
+     * Devuelve cuánto del salto ocurre en un píxel (1 = borde perfecto) en el peor sentido; -1 = sin bordes para juzgar.
      */
     public static float nitidez(int[] raw, int w, int h) {
-        if (w < 160 || h < 160) return -1f;
+        if (w < 60 || h < 60) return -1f;
         float[] g = suave(raw, w, h);
-        ArrayList<Float> zonas = new ArrayList<>();
-        for (int ty = 0; ty < TILES; ty++) for (int tx = 0; tx < TILES; tx++) {
-            int x0 = Math.max(8, tx * w / TILES), x1 = Math.min(w - 8, (tx + 1) * w / TILES);
-            int y0 = Math.max(8, ty * h / TILES), y1 = Math.min(h - 8, (ty + 1) * h / TILES);
-            int n = (x1 - x0) * (y1 - y0);
-            if (n <= 0) continue;
-            double s = 0, s2 = 0, xx = 0, yy = 0, xy = 0;
-            for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
-                int i = y * w + x;
-                double c = g[i], dx = g[i + 1] - c, dy = g[i + w] - c;
-                s += c; s2 += c * c; xx += dx * dx; yy += dy * dy; xy += dx * dy;
-            }
-            if (Math.sqrt(Math.max(0, s2 / n - (s / n) * (s / n))) < 9) continue; // zona lisa: no dice nada
-            if (Math.sqrt((xx - yy) * (xx - yy) + 4 * xy * xy) > 0.9 * (xx + yy)) continue; // líneas en un solo sentido
-            double peor = 1;
-            for (int[] d : DIR) {
-                int uno = d[1] * w + d[0], lejos = uno * d[2];
-                double a = 0, b = 0;
-                for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
-                    int i = y * w + x;
-                    double p = g[i] - g[i + uno], q = g[i] - g[i + lejos];
-                    a += p * p; b += q * q;
-                }
-                if (d[0] != 0 && d[1] != 0) a *= 0.7; // el vecino en diagonal está más lejos
-                peor = Math.min(peor, Math.sqrt((a / n) / Math.max(b / n, 4.0)));
-            }
-            zonas.add((float) peor);
+        int[][] hist = new int[SENTIDOS][1001];
+        int[] total = new int[SENTIDOS];
+        for (int y = 9; y < h - 9; y++) for (int x = 9; x < w - 9; x++) {
+            int i = y * w + x;
+            float gx = (g[i - w + 1] + 2 * g[i + 1] + g[i + w + 1] - g[i - w - 1] - 2 * g[i - 1] - g[i + w - 1]) / 8;
+            float gy = (g[i + w - 1] + 2 * g[i + w] + g[i + w + 1] - g[i - w - 1] - 2 * g[i - w] - g[i - w + 1]) / 8;
+            float m2 = gx * gx + gy * gy;
+            if (m2 <= 9) continue;
+            float m = (float) Math.sqrt(m2), nx = gx / m, ny = gy / m;
+            float salto = en(g, w, x + 4 * nx, y + 4 * ny) - en(g, w, x - 4 * nx, y - 4 * ny);
+            if (salto < 20) continue;
+            float a = en(g, w, x + .5f * nx, y + .5f * ny), b = en(g, w, x - .5f * nx, y - .5f * ny), paso = a - b;
+            if (paso <= 0) continue; // textura muy fina: el salto grande no es de este borde
+            // solo el centro de cada borde
+            if (paso < en(g, w, x + 1.5f * nx, y + 1.5f * ny) - a || paso < b - en(g, w, x - 1.5f * nx, y - 1.5f * ny)) continue;
+            double ang = Math.toDegrees(Math.atan2(ny, nx));
+            int q = (int) (((ang + 360) % 180 + 90.0 / SENTIDOS) / (180.0 / SENTIDOS)) % SENTIDOS;
+            hist[q][Math.min(1000, Math.round(1000 * paso / salto))]++;
+            total[q]++;
         }
-        if (zonas.size() < 5) return -1f;
-        Collections.sort(zonas);
-        return zonas.get(zonas.size() - 3); // con tres zonas nítidas alcanza: el resto puede ser fondo desenfocado
+        int con = 0;
+        float peor = 1;
+        for (int q = 0; q < SENTIDOS; q++) {
+            if (total[q] < MIN_BORDES) continue;
+            con++;
+            int n = 0, v = 1000;
+            for (; v > 0; v--) { n += hist[q][v]; if (n > CUANTOS) break; }
+            peor = Math.min(peor, v / 1000f);
+        }
+        return con < 2 ? -1f : peor;
     }
 }
