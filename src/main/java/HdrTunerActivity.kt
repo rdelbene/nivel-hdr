@@ -826,10 +826,11 @@ class HdrTunerActivity : Activity() {
         val pm = android.widget.PopupMenu(this, anchor)
         pm.menu.add(0, 1, 0, "Ajustes")
         pm.menu.add(0, 5, 1, if (BatchService.running) "Ajustando la galería…" else "Ajustar toda la galería")
+        pm.menu.add(0, 6, 1, "Cartel al sacar fotos (prueba)")
         pm.menu.add(0, 3, 1, "Guardar ajustes")
         pm.menu.add(0, 4, 2, "Restaurar ajustes")
         pm.menu.add(0, 2, 3, "Volver todo atrás")
-        pm.setOnMenuItemClickListener { when (it.itemId) { 1 -> showSettings(); 2 -> confirmRevert(); 3 -> exportSettings(); 4 -> importSettings(); 5 -> confirmBatch() }; true }
+        pm.setOnMenuItemClickListener { when (it.itemId) { 1 -> showSettings(); 2 -> confirmRevert(); 3 -> exportSettings(); 4 -> importSettings(); 5 -> confirmBatch(); 6 -> startActivity(Intent(this, CartelActivity::class.java)) }; true }
         pm.show()
     }
 

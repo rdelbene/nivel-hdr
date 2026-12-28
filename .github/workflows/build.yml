@@ -13,6 +13,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # la app de main tal cual, con el mismo número: se instala encima de la otra y se vuelve atrás sin perder ajustes
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: sin-cartel
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -22,21 +28,27 @@ jobs:
         with:
           gradle-version: 8.9
 
-      - name: Build debug APK
+      - name: Build both APKs
         shell: bash
-        run: gradle assembleDebug --no-daemon 2>&1 | tee build.log
+        run: |
+          mkdir salida
+          mv sin-cartel "$RUNNER_TEMP/sin-cartel"
+          gradle assembleDebug --no-daemon 2>&1 | tee build.log
+          cp build/outputs/apk/debug/*.apk salida/nivel-hdr-con-cartel.apk
+          (cd "$RUNNER_TEMP/sin-cartel" && gradle assembleDebug --no-daemon) 2>&1 | tee -a build.log
+          cp "$RUNNER_TEMP"/sin-cartel/build/outputs/apk/debug/*.apk salida/nivel-hdr-sin-cartel.apk
+          for a in salida/*.apk; do
+            "$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/aapt2" dump badging "$a" | head -1
+            "$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$a" | grep SHA-256
+          done | tee salida/verificacion.txt
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: nivel-hdr-apk
-          path: build/outputs/apk/debug/*.apk
-
-      - name: Publish APK as a release
+      - name: Publish APKs as a pre-release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "build-${{ github.run_number }}" build/outputs/apk/debug/*.apk \
-            --title "Nivel HDR build ${{ github.run_number }}" --notes "APK versión 1.0.${{ github.run_number }} (firma fija: se instala encima de la anterior)"
+          gh release create "build-${{ github.run_number }}" salida/* --prerelease --target "${{ github.sha }}" \
+            --title "Nivel HDR build ${{ github.run_number }} (prueba del cartel)" \
+            --notes "Las dos tienen el mismo número y la misma firma: se instala una encima de la otra sin perder los ajustes. Con cartel = main + aviso al sacar fotos. Sin cartel = main tal cual."
 
       - name: Publish build log on failure
         if: failure()
